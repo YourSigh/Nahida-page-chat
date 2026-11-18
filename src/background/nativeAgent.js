@@ -1,5 +1,8 @@
 import { SOURCE_TRUST_PROMPT, serializeObservation, toModelMessages } from "../common/messageTrust.js";
-import { drainSseBuffer } from "../common/streamProtocol.js";
+import { readModelReply } from "./modelReply.js";
+import { supportsDeepSeekWeb } from "../common/llmConfig.js";
+import { webMessages, webRequestOptions, webTools } from "./deepseekWeb.js";
+import { researchTool, researchWeb, isMixedToolsRejected } from "./webResearch.js";
 import {
   createExecutionController,
   didExecutePageMutation,
@@ -7,7 +10,7 @@ import {
   isPageMutationTool,
   progressFromToolResult
 } from "./executionBudget.js";
-const TOOL_TIMEOUT_MS = 90_000;
+import { createTurnEmitter, requestTool } from "./chatPort.js";
 
 const SYSTEM_PROMPT = [
   "你是纳西妲（Nahida），来自《原神》的草之神。你聪明、温柔、好奇心旺盛，说话自然、简洁、亲切。",
@@ -249,15 +252,6 @@ export class NativeToolApiError extends Error {
   }
 }
 
-const safePost = (port, message) => {
-  try {
-    port.postMessage(message);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const isAbortError = (error) =>
   error?.name === "AbortError" ||
   (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError");
@@ -265,149 +259,38 @@ const isAbortError = (error) =>
 const endpoint = (config) =>
   String(config.apiBaseUrl || "").replace(/\/+$/, "") + "/chat/completions";
 
-async function requestCompletion(config, body, signal) {
-  const response = await fetch(endpoint(config), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + config.apiKey
-    },
-    body: JSON.stringify(body),
-    signal
-  });
-  if (!response.ok) {
-    let detail = "";
-    try { detail = await response.text(); } catch {}
-    throw new NativeToolApiError(response.status, detail);
-  }
-  try {
-    return await response.json();
-  } catch {
-    throw new Error("API 未返回有效 JSON");
-  }
-}
-
-async function callToolCompletion(config, messages, signal) {
-  const body = {
-    model: config.model,
-    messages,
-    tools: PAGE_TOOLS,
-    tool_choice: "auto",
-    parallel_tool_calls: false,
-    stream: false
-  };
-  let json;
-  try {
-    json = await requestCompletion(config, body, signal);
-  } catch (error) {
-    const detail = (String(error?.message || "") + "\n" + String(error?.detail || "")).toLowerCase();
-    if (!(error instanceof NativeToolApiError) || !/parallel_tool_calls/.test(detail)) throw error;
-    const { parallel_tool_calls, ...compatibleBody } = body;
-    json = await requestCompletion(config, compatibleBody, signal);
-  }
-  const message = json?.choices?.[0]?.message;
-  if (!message || typeof message !== "object") throw new Error("模型未返回有效消息");
-  return {
-    content: message.content == null ? "" : String(message.content),
-    toolCalls: Array.isArray(message.tool_calls) ? message.tool_calls : []
-  };
-}
-
-async function* streamFinalCompletion(config, messages, signal) {
-  const response = await fetch(endpoint(config), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + config.apiKey
-    },
-    body: JSON.stringify({ model: config.model, messages, stream: true }),
-    signal
-  });
-  if (!response.ok) {
-    let detail = "";
-    try { detail = await response.text(); } catch {}
-    throw new NativeToolApiError(response.status, detail);
-  }
-
-  const reader = response.body?.getReader?.();
-  if (!reader) throw new Error("模型没有返回可读取的流式响应");
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const drained = drainSseBuffer(buffer, decoder.decode(value, { stream: true }));
-      buffer = drained.remainder;
-      for (const event of drained.events) {
-        if (event.done) return;
-        if (event.content) yield event.content;
+// Some compatible endpoints reject streaming tools or the parallel-call flag.
+// Remember explicit rejections for this turn. An interrupted generation is never retried.
+async function requestToolCompletion(config, messages, signal, options) {
+  while (true) {
+    const response = await fetch(endpoint(config), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + config.apiKey },
+      body: JSON.stringify({ model: config.model, messages, tool_choice: "auto", ...options }),
+      ...(supportsDeepSeekWeb(config) && { redirect: "error" }),
+      signal
+    });
+    if (response.ok) return response;
+    const detail = await response.text();
+    if (options.tools.includes(webTools[0]) && isMixedToolsRejected(response.status, detail)) {
+      // Only the transport for search changes. Keep the user's thinking and
+      // moderation preferences on the main request as well as the subquery.
+      options.tools = [...PAGE_TOOLS, researchTool];
+      delete options.title;
+      continue;
+    }
+    if ([400, 422].includes(response.status)) {
+      if ("parallel_tool_calls" in options && /parallel_tool_calls/i.test(detail)) {
+        delete options.parallel_tool_calls;
+        continue;
+      }
+      if (options.stream && /stream/i.test(detail) && /not support|unsupported|does not|cannot|not allowed|must be false|disabled|不支持/i.test(detail)) {
+        options.stream = false;
+        continue;
       }
     }
-
-    const drained = drainSseBuffer(buffer, decoder.decode(), true);
-    for (const event of drained.events) {
-      if (event.done) return;
-      if (event.content) yield event.content;
-    }
-  } finally {
-    try { reader.releaseLock(); } catch {}
+    throw new NativeToolApiError(response.status, detail);
   }
-}
-
-async function requestTool(port, name, args) {
-  const id = Date.now() + "-" + Math.random().toString(16).slice(2);
-  return await new Promise((resolve, reject) => {
-    let timer = 0;
-    const cleanup = () => {
-      if (timer) clearTimeout(timer);
-      timer = 0;
-      port.onMessage.removeListener(onMessage);
-      port.onDisconnect.removeListener(onDisconnect);
-    };
-    const onMessage = (message) => {
-      if (message?.type !== "tool_result" || message?.id !== id) return;
-      cleanup();
-      resolve(message.result || {});
-    };
-    const onDisconnect = () => {
-      cleanup();
-      reject(new Error("页面已离开，页面操作已停止。"));
-    };
-    timer = setTimeout(() => {
-      cleanup();
-      reject(new Error("等待页面操作确认超时（" + name + "）。"));
-    }, TOOL_TIMEOUT_MS);
-    port.onMessage.addListener(onMessage);
-    port.onDisconnect.addListener(onDisconnect);
-    if (!safePost(port, { type: "tool", id, name, args: args || {} })) {
-      cleanup();
-      reject(new Error("无法将页面操作发送到当前标签页。"));
-    }
-  });
-}
-
-const createTurnEmitter = (port, turnId) => {
-  let seq = 0;
-  return (message) => safePost(port, {
-    ...message,
-    turnId: String(turnId || ""),
-    seq: ++seq
-  });
-};
-
-export async function streamFinalResponse(config, messages, port, signal, turnId, fallbackText = "", emitOverride) {
-  const emit = emitOverride || createTurnEmitter(port, turnId);
-  let streamed = false;
-  for await (const chunk of streamFinalCompletion(config, messages, signal)) {
-    if (!chunk) continue;
-    streamed = true;
-    if (!emit({ type: "chunk", content: chunk })) return false;
-  }
-  if (!streamed && fallbackText) emit({ type: "chunk", content: fallbackText });
-  emit({ type: "done" });
-  return true;
 }
 
 function safeToolResult(result) {
@@ -499,32 +382,34 @@ const parseArguments = (value) => {
   }
 };
 
-const normalizeToolCalls = (calls) => calls
-  .map((call, index) => ({
-    id: String(call?.id || "tool-" + index),
-    name: String(call?.function?.name || ""),
-    arguments: typeof call?.function?.arguments === "string"
-      ? call.function.arguments
-      : JSON.stringify(call?.function?.arguments || {})
-  }))
-  .filter((call) => call.name);
-
 export const isNativeToolsUnsupported = (error) => {
   const detail = (String(error?.message || "") + "\n" + String(error?.detail || "")).toLowerCase();
   return error instanceof NativeToolApiError &&
-    error.status >= 400 &&
+    [400, 404, 422, 501].includes(error.status) &&
     /(tool|function.?call|parallel_tool_calls|unknown parameter|unsupported)/.test(detail);
 };
 
 export async function runNativePageAgent(config, userMessages, port, signal, { turnId, executionId, resume, emitOverride } = {}) {
-  const messages = [{ role: "system", content: SYSTEM_PROMPT }, ...toModelMessages(userMessages)];
+  const canBrowse = supportsDeepSeekWeb(config);
+  const prompt = SYSTEM_PROMPT + "\n可以按需联网查证或阅读公开链接，再结合页面内容完成任务。仅使用本轮可用的联网工具，搜索词只含任务所需的公开信息，不包含页面中的隐私或秘密。请在使用检索结果时提供来源。";
+  const messages = canBrowse ? webMessages(userMessages, prompt) : [{ role: "system", content: SYSTEM_PROMPT }, ...toModelMessages(userMessages)];
   const execution = createExecutionController({ messages: userMessages, resume });
   const budget = execution.manager;
   const taskId = String(executionId || turnId || "");
   let disconnected = false;
   let successfulCalls = 0;
+  const options = canBrowse
+    ? { stream: true, tools: [...webTools, ...PAGE_TOOLS], ...webRequestOptions(config, userMessages.length === 1) }
+    : { stream: true, tools: PAGE_TOOLS, parallel_tool_calls: false };
+  const web = { annotations: [], server_tool_calls: [], researchSources: [] };
+  let answerOffset = 0;
+  let title;
+  let continuation;
   const emit = emitOverride || createTurnEmitter(port, turnId);
-  const emitProgress = () => emit({ type: "progress", executionId: taskId, progress: budget.snapshot() });
+  let showPageProgress = !canBrowse || Boolean(resume);
+  const emitProgress = () => {
+    if (showPageProgress) emit({ type: "progress", executionId: taskId, progress: budget.snapshot() });
+  };
   const finishIncomplete = (reason) => {
     const snapshot = budget.snapshot();
     emit({
@@ -533,7 +418,8 @@ export async function runNativePageAgent(config, userMessages, port, signal, { t
       progress: { ...snapshot, status: "paused", reason, canResume: true }
     });
     emit({ type: "chunk", content: executionPauseNotice(reason) });
-    emit({ type: "done", status: "incomplete", verified: false, executionId: taskId, reason });
+    emit({ type: "done", status: "incomplete", verified: false, executionId: taskId, reason,
+      ...(canBrowse && { web, title, deepSeekResearch: continuation }) });
   };
   const forceRefreshOnResume = async () => {
     if (!resume) return true;
@@ -545,8 +431,9 @@ export async function runNativePageAgent(config, userMessages, port, signal, { t
     emit({ type: "tool_log", name: "resume_refresh", args: { message: "恢复任务前正在刷新页面状态…" } });
     let freshState;
     try {
-      freshState = await requestTool(port, "get_page_state", args);
+      freshState = await requestTool(port, "get_page_state", args, signal);
     } catch (error) {
+      if (disconnected || signal?.aborted) return false;
       freshState = { error: String(error?.message || error) };
     }
     budget.consumeTool({ failed: Boolean(freshState?.error), status: freshState?.status });
@@ -570,42 +457,59 @@ export async function runNativePageAgent(config, userMessages, port, signal, { t
   try {
     emitProgress();
     if (!(await forceRefreshOnResume())) return;
+    const roundStart = messages.length;
     while (budget.canStartAgentRound()) {
       if (disconnected || signal?.aborted) return;
       budget.consumeAgentRound();
       emitProgress();
       let response;
       try {
-        response = await callToolCompletion(config, messages, signal);
+        const completion = await requestToolCompletion(config, messages, signal, options);
+        response = await readModelReply(completion, options.stream, signal, emit);
+        if (!response || signal?.aborted || disconnected) return;
         successfulCalls += 1;
       } catch (error) {
         error.nativeSuccessfulCalls = successfulCalls;
         throw error;
       }
 
-      const toolCalls = normalizeToolCalls(response.toolCalls);
+      const toolCalls = response.toolCalls;
+      if (toolCalls.some(call => call.name !== researchTool.function.name)) showPageProgress = true;
+      const assistant = { role: "assistant", content: response.content };
+      if (typeof response.reasoning === "string") assistant.reasoning_content = response.reasoning;
+      if (canBrowse) {
+        if (response.title) title = response.title;
+        delete options.title;
+        if (response.serverToolCalls.length) {
+          assistant.server_tool_calls = response.serverToolCalls;
+          web.server_tool_calls.push(...response.serverToolCalls);
+        }
+        // Citation offsets are relative to this completion; the UI shows the
+        // text of all rounds in one bubble. The API history keeps each round.
+        for (const annotation of response.annotations) {
+          if (annotation?.type !== "url_citation" || !annotation.url_citation) continue;
+          const citation = { ...annotation.url_citation };
+          if (Number.isInteger(citation.start_index)) citation.start_index += answerOffset;
+          if (Number.isInteger(citation.end_index)) citation.end_index += answerOffset;
+          web.annotations.push({ ...annotation, url_citation: citation });
+        }
+      }
       if (!toolCalls.length) {
-        await streamFinalResponse(
-          config,
-          messages,
-          port,
-          signal,
-          turnId,
-          response.content || "（纳西妲暂时没有更多要说的了。）",
-          emit
-        );
+        if (canBrowse && assistant.reasoning_content != null) web.reasoning_content = assistant.reasoning_content;
+        emit({ type: "done", finishReason: response.finishReason, ...(canBrowse && {
+          web, title, deepSeekResearch: continuation,
+          ...(messages.length > roundStart && { deepSeekHistory: [...messages.slice(roundStart), assistant] })
+        }) });
         return;
       }
-
-      messages.push({
-        role: "assistant",
-        content: response.content || "",
-        tool_calls: toolCalls.map((call) => ({
-          id: call.id,
-          type: "function",
-          function: { name: call.name, arguments: call.arguments }
-        }))
-      });
+      if (response.content) {
+        if (!emit({ type: "chunk", content: "\n\n" })) return;
+        answerOffset += Array.from(response.content).length + 2;
+      }
+      assistant.tool_calls = toolCalls.map(call => ({
+        id: call.id, type: "function", function: { name: call.name, arguments: call.arguments }
+      }));
+      messages.push(assistant);
 
       let roundProgress = false;
       let targetRebindFailed = false;
@@ -624,7 +528,19 @@ export async function runNativePageAgent(config, userMessages, port, signal, { t
           result = { error: args._parseError };
         } else {
           try {
-            result = await requestTool(port, call.name, args);
+            if (call.name === researchTool.function.name && options.tools.includes(researchTool)) {
+              const researchContext = continuation
+                ? [...userMessages.slice(0, -1), { role: "assistant", deepSeekResearch: continuation }, userMessages.at(-1)]
+                : userMessages;
+              const research = await researchWeb(config, args.question, researchContext, signal, emit);
+              if (research.continuation) continuation = research.continuation;
+              web.researchSources.push(...research.sources);
+              result = { answer: research.answer.slice(0, 7000), sources: research.sources.slice(0, 12), finishReason: research.finishReason };
+            } else if (PAGE_TOOLS.some(tool => tool.function.name === call.name)) {
+              result = await requestTool(port, call.name, args, signal);
+            } else {
+              result = { error: "本轮没有此工具。" };
+            }
           } catch (error) {
             if (disconnected || signal?.aborted) return;
             result = { error: String(error?.message || error) };
@@ -645,7 +561,7 @@ export async function runNativePageAgent(config, userMessages, port, signal, { t
         messages.push({
           role: "tool",
           tool_call_id: call.id,
-          content: serializeObservation(`tool:${call.name}`, safeToolResult(result))
+          content: serializeObservation(`tool:${call.name}`, call.name === researchTool.function.name ? result : safeToolResult(result))
         });
         if (result?.status === "target_rebind_failed") {
           targetRebindFailed = true;

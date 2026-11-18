@@ -1,5 +1,11 @@
 import { SOURCE_TRUST_PROMPT, serializeObservation, toModelMessages } from "../common/messageTrust.js";
-import { drainSseBuffer } from "../common/streamProtocol.js";
+import { readCompletionEvents } from "../common/streamProtocol.js";
+import { LLM_CONFIG_KEY, normalizeLlmConfig, supportsDeepSeekWeb } from "../common/llmConfig.js";
+import { createTurnEmitter, requestTool, safePost } from "./chatPort.js";
+import { runDeepSeekWeb } from "./deepseekWeb.js";
+import { prepareDocumentMessages } from "./deepseekFiles.js";
+import "./openOptions.js";
+import "./speech.js";
 import { PURE_MODE_KEY } from "../common/chatMode.js";
 import { isNativeToolsUnsupported, runNativePageAgent } from "./nativeAgent.js";
 import {
@@ -16,8 +22,6 @@ const DEFAULT_CONFIG = {
   model: process.env.LLM_MODEL || "gpt-4o-mini"
 };
 
-const STORAGE_KEY_LLM_CONFIG = "nahida_llm_config";
-const LEGACY_TOOL_TIMEOUT_MS = 90_000;
 
 const PURE_SYSTEM_PROMPT = "你是纳西妲，来自《原神》。用自然、清晰的语言回答用户。你只能使用对话中提供的内容，无法读取当前网页、访问浏览器或调用工具。";
 const LEGACY_SYSTEM_PROMPT = `你是纳西妲（Nahida），来自游戏《原神》的草之神。你正在帮助用户理解和操作当前网页。
@@ -52,7 +56,7 @@ const LEGACY_SYSTEM_PROMPT = `你是纳西妲（Nahida），来自游戏《原�
 const STICKER_DECIDER_PROMPT = `你是一个“表情包选择器”。\n\n你会收到两段文本：用户刚刚发的话（user）和纳西妲刚刚的完整回复（assistant）。\n你的任务是：判断“是否应该发送一个纳西妲表情包”，以及“如果发送，发哪一个”。\n\n可用表情包只有这 6 个：happy, curious, surprised, confused, relaxed, excited。\n\n严格输出一行 JSON（不要输出任何其它文字）：\n- 不发送：{\"sticker\":null}\n- 发送：{\"sticker\":\"happy\"}\n\n规则：\n- 每次最多选择 1 个表情包\n- 只有当表情能明显提升互动氛围时才发送；偏严肃/长篇技术解释通常不发\n- 如果 assistant 回复中包含明显的错误/困惑/不确定，优先 confused\n- 如果 user 表达感谢/开心，或 assistant 语气轻松友好，可能 happy\n- 如果 user 在追问“为什么/怎么/如何”，可能 curious\n- 如果出现“意外/惊讶/太离谱”，可能 surprised\n- 如果讨论“休息/慢慢来/不急”，可能 relaxed\n- 如果表达“冲/开始/完成/太棒了”，可能 excited`;
 
 async function* streamChatCompletion(config, messages, signal) {
-  const url = `${config.apiBaseUrl}/chat/completions`;
+  const url = `${config.apiBaseUrl.replace(/\/+$/, "")}/chat/completions`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -69,32 +73,7 @@ async function* streamChatCompletion(config, messages, signal) {
     throw new Error(`API 返回 ${response.status}: ${detail.slice(0, 400)}`);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const drained = drainSseBuffer(buffer, decoder.decode(value, { stream: true }));
-      buffer = drained.remainder;
-      for (const event of drained.events) {
-        if (event.done) return;
-        if (event.content) yield event.content;
-      }
-    }
-
-    const drained = drainSseBuffer(buffer, decoder.decode(), true);
-    for (const event of drained.events) {
-      if (event.done) return;
-      if (event.content) yield event.content;
-    }
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {}
-  }
+  yield* readCompletionEvents(response);
 }
 
 function getReplyAfterThink(text) {
@@ -211,51 +190,8 @@ function parseAgentJson(output) {
   return null;
 }
 
-function looksLikeToolCallPayload(replyText) {
-  const t = String(replyText || "").trimStart();
-  if (!t) return false;
-  if (t[0] === "{") return true;
-  // Some models may add a short preface then output JSON on a new line.
-  if (t.includes("\n{") || t.includes("\r\n{")) return true;
-  if (t.includes("{\"type\":\"tool\"") || t.includes("\"type\":\"tool\"")) return true;
-  return false;
-}
-
-function removeAllCompleteToolJsonObjects(text) {
-  let s = String(text);
-  let guard = 0;
-  while (guard < 50) {
-    guard += 1;
-    const extracted = extractFirstJsonObject(s);
-    if (!extracted) break;
-    const fixed = fixUnescapedNewlines(extracted);
-    const parsed = safeParseJson(fixed);
-    if (parsed?.type !== "tool") break;
-    const start = s.indexOf(extracted);
-    if (start === -1) break;
-    s = `${s.slice(0, start)}${s.slice(start + extracted.length)}`;
-    s = s.replace(/\n{3,}/g, "\n\n");
-  }
-  return s;
-}
-
-/** Strip tool-call JSON from text shown in chat while streaming (handles preface + JSON). */
-function uiSafeAssistantStreamText(fullResponse) {
-  let s = removeAllCompleteToolJsonObjects(fullResponse);
-  const lastBrace = s.lastIndexOf("{");
-  if (lastBrace === -1) return s;
-  const tail = s.slice(lastBrace);
-  if (tail.length <= 1 || tail.length > 12000) return s;
-  const complete = extractFirstJsonObject(tail);
-  if (complete) return s;
-  if (/"type"\s*:\s*"tool"/.test(tail) || /"type"\s*:\s*'tool'/.test(tail)) {
-    return s.slice(0, lastBrace).replace(/\s+$/u, "");
-  }
-  return s;
-}
-
 async function callChatCompletionOnce(config, messages, signal) {
-  const url = `${config.apiBaseUrl}/chat/completions`;
+  const url = `${config.apiBaseUrl.replace(/\/+$/, "")}/chat/completions`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -277,46 +213,6 @@ async function callChatCompletionOnce(config, messages, signal) {
   return String(content);
 }
 
-async function requestTool(port, name, args) {
-  const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  return await new Promise((resolve, reject) => {
-    let timeoutId = 0;
-
-    const cleanup = () => {
-      if (timeoutId) clearTimeout(timeoutId);
-      timeoutId = 0;
-      port.onMessage.removeListener(handler);
-      port.onDisconnect.removeListener(onDisconnect);
-    };
-
-    const onDisconnect = () => {
-      cleanup();
-      reject(new Error("已取消（连接断开）"));
-    };
-
-    const handler = (msg) => {
-      if (msg?.type !== "tool_result" || msg?.id !== id) return;
-      cleanup();
-      resolve(msg.result);
-    };
-
-    port.onMessage.addListener(handler);
-    port.onDisconnect.addListener(onDisconnect);
-
-    timeoutId = setTimeout(() => {
-      cleanup();
-      reject(new Error(`工具调用超时: ${name}`));
-    }, LEGACY_TOOL_TIMEOUT_MS);
-
-    try {
-      port.postMessage({ type: "tool", id, name, args });
-    } catch (e) {
-      cleanup();
-      reject(new Error(`Port 已断开，无法调用工具: ${name}`));
-    }
-  });
-}
-
 async function decideSticker(config, { userText, assistantText }, signal) {
   const messages = [
     { role: "system", content: STICKER_DECIDER_PROMPT },
@@ -331,35 +227,16 @@ async function decideSticker(config, { userText, assistantText }, signal) {
   return sticker;
 }
 
-function safePost(port, msg) {
-  try {
-    port.postMessage(msg);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const createTurnEmitter = (port, turnId) => {
-  let seq = 0;
-  return (message) => safePost(port, {
-    ...message,
-    turnId: String(turnId || ""),
-    seq: ++seq
-  });
-};
-
 function isAbortError(e) {
   const name = e?.name;
   return name === "AbortError" || (typeof DOMException !== "undefined" && e instanceof DOMException && e.name === "AbortError");
 }
 
 async function runAgent(config, userMessages, port, signal, { turnId, executionId, resume, emitOverride } = {}) {
-  const messages = [{ role: "system", content: `${LEGACY_SYSTEM_PROMPT}\n\n${SOURCE_TRUST_PROMPT}` }, ...toModelMessages(userMessages)];
+  const messages = [{ role: "system", content: `${LEGACY_SYSTEM_PROMPT}\n\n${SOURCE_TRUST_PROMPT}` }, ...toModelMessages(userMessages, { deepSeekFiles: supportsDeepSeekWeb(config) })];
   const execution = createExecutionController({ messages: userMessages, resume });
   const budget = execution.manager;
   const taskId = String(executionId || turnId || "");
-  let disconnected = false;
   const emit = emitOverride || createTurnEmitter(port, turnId);
   const emitProgress = () => emit({ type: "progress", executionId: taskId, progress: budget.snapshot() });
   const finishIncomplete = (reason) => {
@@ -382,7 +259,7 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
     emit({ type: "tool_log", name: "resume_refresh", args: { message: "恢复任务前正在刷新页面状态…" } });
     let freshState;
     try {
-      freshState = await requestTool(port, "get_page_state", args);
+      freshState = await requestTool(port, "get_page_state", args, signal);
     } catch (error) {
       freshState = { error: String(error?.message || error) };
     }
@@ -401,16 +278,12 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
     });
     return true;
   };
-  const onDisconnect = () => { disconnected = true; };
-  port.onDisconnect.addListener(onDisconnect);
 
   emitProgress();
   if (!(await forceRefreshOnResume())) {
-    port.onDisconnect.removeListener(onDisconnect);
     return;
   }
   while (budget.canStartAgentRound()) {
-    if (disconnected) return;
     if (signal?.aborted) {
       emit({ type: "done" });
       return;
@@ -418,51 +291,34 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
     budget.consumeAgentRound();
     emitProgress();
     let fullResponse = "";
+    let finishReason;
     let phase = "detecting";
-    let streamedAny = false;
-    let uiSentLen = 0;
 
     try {
-      for await (const chunk of streamChatCompletion(config, messages, signal)) {
-        if (disconnected) return;
+      for await (const event of streamChatCompletion(config, messages, signal)) {
         if (signal?.aborted) {
           emit({ type: "done" });
           return;
         }
-        fullResponse += chunk;
+        if (event.finishReason) finishReason = event.finishReason;
+        if (event.reasoning) emit({ type: "reasoning", content: event.reasoning });
+        if (!event.content) continue;
+        fullResponse += event.content;
 
-        if (phase === "tool_buffering") {
-          continue;
-        }
-
+        if (phase === "tool_buffering") continue;
         if (phase === "streaming") {
-          const safe = uiSafeAssistantStreamText(fullResponse);
-          if (safe.length > uiSentLen) {
-            if (!emit({ type: "chunk", content: safe.slice(uiSentLen) })) return;
-            uiSentLen = safe.length;
-          } else if (safe.length < uiSentLen) {
-            if (!emit({ type: "chunk_reset", content: safe })) return;
-            uiSentLen = safe.length;
-          }
-          streamedAny = true;
+          if (!emit({ type: "chunk", content: event.content })) return;
           continue;
         }
 
-        const replyPart = getReplyAfterThink(fullResponse);
-        if (replyPart === null) continue;
-
-        const trimmedReply = replyPart.trimStart();
-        if (trimmedReply.length === 0) continue;
-
-        if (looksLikeToolCallPayload(trimmedReply)) {
-          phase = "tool_buffering";
-        } else {
-          phase = "streaming";
-          const safe = uiSafeAssistantStreamText(fullResponse);
-          if (!emit({ type: "chunk", content: safe })) return;
-          uiSentLen = safe.length;
-          streamedAny = true;
-        }
+        const opening = fullResponse.trimStart();
+        if (["<think>", "`think`"].some(tag => tag.startsWith(opening))) continue;
+        const reply = getReplyAfterThink(fullResponse)?.trimStart();
+        if (!reply) continue;
+        // Only a standalone JSON object is a legacy tool command. Code fences
+        // and explanatory examples stay visible as part of the user's answer.
+        phase = reply.startsWith("{") ? "tool_buffering" : "streaming";
+        if (phase === "streaming" && !emit({ type: "chunk", content: fullResponse })) return;
       }
     } catch (e) {
       if (signal?.aborted || isAbortError(e)) {
@@ -474,7 +330,13 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
     }
 
     // Stream ended: decide whether this was a tool call or a final answer.
-    const parsedAtEnd = parseAgentJson(fullResponse);
+    if (finishReason === "content_filter" || finishReason === "length") {
+      if (finishReason === "length" && phase === "detecting") emit({ type: "chunk", content: fullResponse });
+      emit({ type: "done", finishReason });
+      return;
+    }
+    const reply = (getReplyAfterThink(fullResponse) || "").trim();
+    const parsedAtEnd = phase === "tool_buffering" ? safeParseJson(fixUnescapedNewlines(reply)) : null;
     if (parsedAtEnd?.type === "tool") {
       const toolName = String(parsedAtEnd.name || "");
       const toolArgs = parsedAtEnd.args || {};
@@ -486,9 +348,8 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
       if (!emit({ type: "tool_log", name: parsedAtEnd.name, args: parsedAtEnd.args || {} })) return;
       let result;
       try {
-        result = await requestTool(port, parsedAtEnd.name, parsedAtEnd.args || {});
+        result = await requestTool(port, parsedAtEnd.name, parsedAtEnd.args || {}, signal);
       } catch (err) {
-        if (disconnected) return;
         if (signal?.aborted) {
           emit({ type: "done" });
           return;
@@ -527,7 +388,7 @@ async function runAgent(config, userMessages, port, signal, { turnId, executionI
     }
 
     // If we already streamed, finish normally.
-    if (streamedAny) {
+    if (phase === "streaming") {
       emit({ type: "done" });
       return;
     }
@@ -732,14 +593,10 @@ chrome.runtime.onConnect.addListener((port) => {
     activeMode = null;
     const emit = createTurnEmitter(port, msg.turnId);
     try {
-      const settings = await chrome.storage.local.get([STORAGE_KEY_LLM_CONFIG, PURE_MODE_KEY]);
+      const settings = await chrome.storage.local.get([LLM_CONFIG_KEY, PURE_MODE_KEY]);
       if (controller.signal.aborted) return;
-      const saved = settings[STORAGE_KEY_LLM_CONFIG] || {};
-      const config = {
-        apiBaseUrl: String(saved.apiBaseUrl || DEFAULT_CONFIG.apiBaseUrl),
-        apiKey: String(saved.apiKey || DEFAULT_CONFIG.apiKey),
-        model: String(saved.model || DEFAULT_CONFIG.model)
-      };
+      const saved = settings[LLM_CONFIG_KEY] || {};
+      const config = normalizeLlmConfig(saved, DEFAULT_CONFIG);
       const pureMode = settings[PURE_MODE_KEY] === true;
       activeMode = pureMode;
       if (msg.type === "chat" && pureMode !== (msg.pureMode === true)) {
@@ -751,29 +608,45 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
       }
       if (msg.type === "chat") {
+        // Page snapshots/selected text are local observations, even if sent by an
+        // older content script. Explicit attachments remain available in pure chat.
+        const request = pureMode ? {
+          ...msg, messages: msg.messages.filter(m => m.role === "user" || m.role === "assistant")
+            .map(({ externalData, deepSeekHistory, deepSeekResearch, ...message }) => message)
+        } : msg;
+        const userMessages = await prepareDocumentMessages(config, request, port, controller.signal, emit);
+        if (controller.signal.aborted) return;
         if (pureMode) {
-          const messages = [{ role: "system", content: `${PURE_SYSTEM_PROMPT}\n\n${SOURCE_TRUST_PROMPT}` }, ...toModelMessages(msg.messages)];
-          for await (const content of streamChatCompletion(config, messages, controller.signal)) {
-            if (controller.signal.aborted || !emit({ type: "chunk", content })) return;
+          if (supportsDeepSeekWeb(config)) {
+            await runDeepSeekWeb(config, userMessages, controller.signal, emit);
+            return;
           }
-          if (!controller.signal.aborted) emit({ type: "done" });
+          const messages = [{ role: "system", content: `${PURE_SYSTEM_PROMPT}\n\n${SOURCE_TRUST_PROMPT}` }, ...toModelMessages(userMessages, { deepSeekFiles: supportsDeepSeekWeb(config) })];
+          let finishReason;
+          for await (const event of streamChatCompletion(config, messages, controller.signal)) {
+            if (controller.signal.aborted) return;
+            if (event.reasoning && !emit({ type: "reasoning", content: event.reasoning })) return;
+            if (event.content && !emit({ type: "chunk", content: event.content })) return;
+            if (event.finishReason) finishReason = event.finishReason;
+          }
+          if (!controller.signal.aborted) emit({ type: "done", finishReason });
           return;
         }
         try {
-          await runNativePageAgent(config, msg.messages, port, controller.signal, {
+          await runNativePageAgent(config, userMessages, port, controller.signal, {
             turnId: msg.turnId,
             executionId: msg.executionId,
             resume: msg.resume,
             emitOverride: emit
           });
         } catch (error) {
-          if (isNativeToolsUnsupported(error) && Number(error?.nativeSuccessfulCalls || 0) === 0) {
+          if (!supportsDeepSeekWeb(config) && isNativeToolsUnsupported(error) && Number(error?.nativeSuccessfulCalls || 0) === 0) {
             emit({
               type: "tool_log",
               name: "compatibility",
               args: { message: "当前接口未启用原生工具调用，已切换兼容模式。" }
             });
-            await runAgent(config, msg.messages, port, controller.signal, {
+            await runAgent(config, userMessages, port, controller.signal, {
               turnId: msg.turnId,
               executionId: msg.executionId,
               resume: msg.resume,

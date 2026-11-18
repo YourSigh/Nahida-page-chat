@@ -84,7 +84,12 @@ try {
       const input = page.locator('#ys-floating-icon-extension-root').locator('textarea.input');
       await input.fill(testCase.greeting ? '你好' : `Local QA: ${testCase.action} ${testCase.target} ${JSON.stringify(testCase.args)}`);
       await input.press('Enter');
-      await page.waitForFunction(() => !document.querySelector('#ys-floating-icon-extension-root').shadowRoot.querySelector('textarea.input').disabled, undefined, { timeout: 20000 });
+      // The key check is asynchronous and the composer is still enabled before
+      // the turn starts. The user bubble persists even if a mock reply is instant.
+      await page.waitForFunction(() => {
+        const root = document.querySelector('#ys-floating-icon-extension-root').shadowRoot;
+        return root.querySelector('.msg.user') && !root.querySelector('textarea.input').disabled;
+      }, undefined, { timeout: 20000 });
       assert.ok(scenario.result, scenario.error || 'No tool result reached local mock');
       await testCase.check(page);
       assert.equal(scenario.result.verified, testCase.verified, JSON.stringify(scenario.result));

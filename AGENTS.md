@@ -2,7 +2,7 @@
 
 ## Cursor Cloud specific instructions
 
-This is a Chrome/Edge browser extension (Manifest V3) with no backend, no database, and no test framework.
+This Chrome/Edge extension uses Manifest V3, esbuild and the Node.js built-in test runner. It has no application server or database.
 
 ### Key commands
 
@@ -10,19 +10,20 @@ This is a Chrome/Edge browser extension (Manifest V3) with no backend, no databa
 |--------|---------|
 | Install deps | `npm install` |
 | Build (one-shot) | `npm run build` |
+| Run tests | `npm test` |
 | Dev watch mode | `npm run dev` |
 | Regenerate icons | `npm run icons` |
 
 ### Development workflow
 
-1. Copy `.env.example` to `.env` and fill in LLM API credentials (or leave defaults for build-only).
+1. Optionally copy `.env.example` to `.env` to customize the public default endpoint and model.
 2. Run `npm run dev` to start the esbuild watcher — it rebuilds `content.js` and `background.js` on file changes.
 3. Load the extension as "unpacked" in Chrome (`chrome://extensions/` → Developer mode → Load unpacked → select `/workspace`).
-4. After code changes rebuild automatically; click "reload" on the extension card in `chrome://extensions/` to pick up changes.
+4. Enter credentials on the extension's model settings page. After rebuilding, reload the extension and refresh any target tabs.
 
 ### Caveats
 
-- **No lint or test scripts exist** in `package.json`. There is no ESLint, Prettier, or test framework configured.
-- **`.env` is required at build time** — the build script reads it to inject `LLM_API_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` as compile-time constants. Without a valid API key, the chat feature won't get LLM responses but the UI still works.
+- **Tests** live in `test/`. The project has no lint script.
+- **Build configuration** reads `LLM_API_BASE_URL` and `LLM_MODEL`. API keys belong in extension storage.
 - **`sharp` (dev dependency)** is only needed for `npm run icons` (icon regeneration). It's a native module and may fail on some platforms; this does not affect the main build.
 - **Built output is committed** — `content.js` and `background.js` are in the repo root (not gitignored). They get overwritten by `npm run build`.

@@ -8,7 +8,7 @@ export const executionDisplay = (snapshot, outcome) => {
   const verified = count(snapshot.progress?.verifiedActionCalls);
   const unverified = count(snapshot.progress?.unverifiedActionCalls);
   const paused = snapshot.status === "paused" || outcome?.status === "incomplete";
-  const interrupted = outcome?.type === "disconnect";
+  const interrupted = ["disconnect", "disconnected", "stopped", "timeout", "error"].includes(outcome?.type);
   const ended = outcome?.type === "done";
   const state = paused ? "已暂停，任务未完成" : interrupted ? "已中断，结果待确认" : ended ? "本轮已结束，不代表任务全部完成" : "正在执行";
   return {

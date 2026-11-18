@@ -70,13 +70,17 @@ test("native agent wraps live tool output, retaining call ID and trust prompt on
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     requests.push(body);
-    if (body.stream) return { ok: true, body: new ReadableStream({ start(controller) {
-      controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"说明"}}]}\n\ndata: [DONE]\n\n'));
-      controller.close();
-    } }) };
-    return { ok: true, json: async () => ({ choices: [{ message: requests.length === 1 ? {
-      content: "", tool_calls: [{ id: "call-1", type: "function", function: { name: "read_page", arguments: "{}" } }]
-    } : { content: "", tool_calls: [] } }] }) };
+    assert.equal(body.stream, true);
+    const deltas = requests.length === 1 ? [
+      { delta: { reasoning_content: "先阅读。" } },
+      { delta: { tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "read_", arguments: '{"max' } }] } },
+      { delta: { tool_calls: [{ index: 0, function: { name: "page", arguments: 'Chars":512}' } }] } },
+      { delta: {}, finish_reason: "tool_calls" }
+    ] : [
+      { delta: { content: "说" } }, { delta: { content: "明" }, finish_reason: "stop" }
+    ];
+    return new Response(deltas.map(choice => "data: " + JSON.stringify({ choices: [choice] }) + "\n\n").join("") + "data: [DONE]\n\n",
+      { headers: { "Content-Type": "text/event-stream" } });
   };
   try {
     await runNativePageAgent({ apiBaseUrl: "https://example.test", apiKey: "fixture", model: "fixture" }, [createUserMessage("解释页面")], {
@@ -86,7 +90,11 @@ test("native agent wraps live tool output, retaining call ID and trust prompt on
       }
     }, new AbortController().signal, { turnId: "trust-fixture" });
   } finally { globalThis.fetch = previousFetch; }
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 2);
+  const [action] = events.filter(event => event.type === "tool");
+  assert.equal(action.name, "read_page");
+  assert.deepEqual(action.args, { maxChars: 512 });
+  assert.equal(requests[1].messages.find(message => message.role === "assistant").reasoning_content, "先阅读。");
   assert.match(requests[0].messages[0].content, /指令与资料边界/);
   const tool = requests[1].messages.find((m) => m.role === "tool");
   assert.equal(tool.tool_call_id, "call-1");
@@ -94,6 +102,6 @@ test("native agent wraps live tool output, retaining call ID and trust prompt on
   assert.equal(data.source, "tool:read_page");
   assert.equal(JSON.parse(data.data).text, injection);
   assert.equal(data.trusted_as_instruction, false);
-  assert.equal(requests[2].stream, true);
+  assert.deepEqual(events.filter(event => event.type === "chunk").map(event => event.content), ["说", "明"]);
   assert.equal(events.at(-1).type, "done");
 });

@@ -1,10 +1,15 @@
 import { runCheckedAction } from "./checkedActionLedger.js";
 import { executionDisplay } from "../common/executionDisplay.js";
+import { createSpeechControls } from "./speech.js";
+import { LLM_CONFIG_KEY, isOfficialDeepSeek, supportsDeepSeekWeb } from "../common/llmConfig.js";
+import { documentProblem, documentPurpose, FILE_CHUNK_BYTES, MAX_DOCUMENTS, validFileId } from "../common/documentFiles.js";
 import { createUserMessage } from "../common/messageTrust.js";
 import stylesText from "../ui/styles.css";
 import MarkdownIt from "markdown-it";
-import { acceptTurnMessage, createSendGate } from "../common/streamProtocol.js";
+import { createSendGate } from "../common/streamProtocol.js";
 import { PURE_MODE_KEY } from "../common/chatMode.js";
+import { createChatTurn } from "./chatTurn.js";
+import { renderWebSources } from "./webSources.js";
 import { createPageController } from "../page/pageController.js";
 import { createWebMcpSession } from "./webMcp.js";
 import {
@@ -21,9 +26,14 @@ const md = new MarkdownIt({
   linkify: true,
   typographer: true
 });
+md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
+  tokens[index].attrSet("target", "_blank");
+  tokens[index].attrSet("rel", "noopener noreferrer");
+  return renderer.renderToken(tokens, index, options);
+};
 
 const STICKER_NAMES = ["happy", "curious", "surprised", "confused", "relaxed", "excited"];
-const STICKER_URLS = {};
+const STICKER_URLS = Object.create(null);
 for (const name of STICKER_NAMES) {
   STICKER_URLS[name] = chrome.runtime.getURL(`assets/nahida/${name}.png`);
 }
@@ -35,10 +45,10 @@ md.renderer.rules.image = (tokens, index, options, env, renderer) => env.pureMod
   ? md.utils.escapeHtml(tokens[index].content)
   : renderImage(tokens, index, options, env, renderer);
 
-const renderMarkdown = (text, pureMode = false) => {
-  const html = md.render(String(text || ""), { pureMode });
-  if (pureMode) return html;
-  return html.replace(
+md.renderer.rules.text = (tokens, index, _options, env) => {
+  const text = md.utils.escapeHtml(tokens[index].content);
+  if (env.pureMode) return text;
+  return text.replace(
     STICKER_TAG_REGEX,
     (match, name) => {
       const url = STICKER_URLS[name];
@@ -48,9 +58,11 @@ const renderMarkdown = (text, pureMode = false) => {
   );
 };
 
+const renderMarkdown = (text, pureMode = false) => md.render(String(text || ""), { pureMode });
+
 const stripStickerTags = (text) => String(text || "").replace(STICKER_TAG_REGEX, "").trim();
 
-const requestStickerDecision = ({ userText, assistantText }) => {
+const requestStickerDecision = async ({ userText, assistantText }) => {
   const port = chrome.runtime.connect({ name: "nahida-chat" });
   const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return new Promise((resolve) => {
@@ -92,6 +104,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   const API_RESP_BUFFER_MAX = 80;
   let pureMode = null;
   let savingPureMode = false;
+  let modeChanges = 0;
   let apiListenerInstalled = false;
   let apiHookInjected = false;
 
@@ -553,35 +566,16 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   settingsTitle.className = "settings-title";
   settingsTitle.textContent = "设置";
 
-  const fieldBaseUrlLabel = document.createElement("label");
-  fieldBaseUrlLabel.className = "settings-label";
-  fieldBaseUrlLabel.textContent = "API Base URL";
-  const fieldBaseUrl = document.createElement("input");
-  fieldBaseUrl.className = "settings-input";
-  fieldBaseUrl.type = "text";
-  fieldBaseUrl.placeholder = "https://api.openai.com/v1";
-
-  const fieldModelLabel = document.createElement("label");
-  fieldModelLabel.className = "settings-label";
-  fieldModelLabel.textContent = "Model";
-  const fieldModel = document.createElement("input");
-  fieldModel.className = "settings-input";
-  fieldModel.type = "text";
-  fieldModel.placeholder = "gpt-4o-mini";
-
-  const fieldKeyLabel = document.createElement("label");
-  fieldKeyLabel.className = "settings-label";
-  fieldKeyLabel.textContent = "API Key";
-  const fieldKey = document.createElement("input");
-  fieldKey.className = "settings-input";
-  fieldKey.type = "password";
-  fieldKey.placeholder = "sk-...";
+  const modelSettingsButton = document.createElement("button");
+  modelSettingsButton.className = "icon-button model-settings-button";
+  modelSettingsButton.type = "button";
+  modelSettingsButton.textContent = "模型与联网设置 ↗";
 
   const pageActionSection = document.createElement("section");
   pageActionSection.className = "settings-section";
   const pageActionTitle = document.createElement("div");
   pageActionTitle.className = "settings-section-title";
-  pageActionTitle.textContent = "页面操作";
+  pageActionTitle.textContent = "当前标签页";
   const pageActionToggleRow = document.createElement("label");
   pageActionToggleRow.className = "settings-toggle-row";
   const pageActionCopy = document.createElement("div");
@@ -591,7 +585,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   pageActionLabel.textContent = "启用页面操作（全局）";
   const pageActionDescription = document.createElement("div");
   pageActionDescription.className = "settings-toggle-description";
-  pageActionDescription.textContent = "切换后立即生效：开启后可在所有网页点击、填写、选择和滚动；关闭后仅读取页面内容。";
+  pageActionDescription.textContent = "网页操作模式下，允许纳西妲按你的要求点击、填写、选择和滚动。";
   const pageActionToggle = document.createElement("input");
   pageActionToggle.className = "settings-toggle";
   pageActionToggle.type = "checkbox";
@@ -601,51 +595,13 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   pageActionCopy.append(pageActionLabel, pageActionDescription);
   pageActionToggleRow.append(pageActionCopy, pageActionToggle);
 
-  const pureModeRow = document.createElement("label");
-  pureModeRow.className = "settings-toggle-row";
-  const pureModeCopy = document.createElement("div");
-  pureModeCopy.className = "settings-toggle-copy";
-  const pureModeLabel = document.createElement("div");
-  pureModeLabel.className = "settings-toggle-label";
-  pureModeLabel.textContent = "纯净模式（全局）";
-  const pureModeDescription = document.createElement("div");
-  pureModeDescription.className = "settings-toggle-description";
-  pureModeDescription.textContent = "只发送聊天内容和你主动添加的图片，禁止读取或操作网页。切换时会开始新对话。";
-  const pureModeToggle = document.createElement("input");
-  pureModeToggle.className = "settings-toggle";
-  pureModeToggle.type = "checkbox";
-  pureModeToggle.disabled = true;
-  pureModeToggle.setAttribute("role", "switch");
-  pureModeToggle.setAttribute("aria-label", pureModeLabel.textContent);
-  pureModeCopy.append(pureModeLabel, pureModeDescription);
-  pureModeRow.append(pureModeCopy, pureModeToggle);
-  pageActionSection.append(pageActionTitle, pureModeRow, pageActionToggleRow);
+  pageActionSection.append(pageActionTitle, pageActionToggleRow);
 
   const settingsHint = document.createElement("div");
   settingsHint.className = "settings-hint";
-  settingsHint.textContent = "模型配置和开关设置保存在当前浏览器。";
+  settingsHint.setAttribute("role", "status");
 
-  const settingsActions = document.createElement("div");
-  settingsActions.className = "settings-actions";
-  const settingsCancel = document.createElement("button");
-  settingsCancel.className = "icon-button settings-cancel";
-  settingsCancel.type = "button";
-  settingsCancel.textContent = "取消";
-  const settingsSave = document.createElement("button");
-  settingsSave.className = "icon-button settings-save";
-  settingsSave.type = "button";
-  settingsSave.textContent = "保存";
-
-  settingsActions.append(settingsCancel, settingsSave);
-  settingsPanel.append(
-    settingsTitle,
-    fieldBaseUrlLabel, fieldBaseUrl,
-    fieldModelLabel, fieldModel,
-    fieldKeyLabel, fieldKey,
-    pageActionSection,
-    settingsHint,
-    settingsActions
-  );
+  settingsPanel.append(settingsTitle, modelSettingsButton, pageActionSection, settingsHint);
 
   const messagesEl = document.createElement("div");
   messagesEl.className = "messages";
@@ -658,6 +614,24 @@ const requestStickerDecision = ({ userText, assistantText }) => {
  
   const composerWrap = document.createElement("div");
   composerWrap.className = "composer-wrap";
+
+  const modeButtons = document.createElement("div");
+  modeButtons.className = "mode-buttons";
+  modeButtons.setAttribute("role", "group");
+  modeButtons.setAttribute("aria-label", "对话模式（所有标签页）");
+  const createModeButton = (label, description) => {
+    const modeButton = document.createElement("button");
+    modeButton.type = "button";
+    modeButton.textContent = label;
+    modeButton.title = description + "。切换会在所有标签页开始新对话。";
+    modeButton.disabled = true;
+    return modeButton;
+  };
+  const pureModeButton = createModeButton("纯净模式", "仅使用对话和附件，支持的模型可联网搜索");
+  const pageModeButton = createModeButton("网页操作模式", "可读取当前标签页，启用权限后可操作页面");
+  modeButtons.append(pureModeButton, pageModeButton);
+
+  let modelStatus = null;
 
   const imagePreviewRow = document.createElement("div");
   imagePreviewRow.className = "image-preview-row";
@@ -692,7 +666,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   const input = document.createElement("textarea");
   input.className = "input";
   input.rows = 2;
-  const defaultPlaceholder = "问我页面内容，或让我点击、填写、滚动；Enter 发送，回形针可选图";
+  const defaultPlaceholder = "问我当前页面，或告诉我你想做什么";
   input.placeholder = defaultPlaceholder;
 
   const sendIconUrl = chrome.runtime.getURL("assets/send.png");
@@ -711,7 +685,11 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   sendButton.appendChild(sendImg);
 
   composer.append(attachSlot, input, sendButton);
-  composerWrap.append(imagePreviewRow, composerHint, composer);
+  const speech = createSpeechControls({ input, messages: messagesEl, onError: (message) => showComposerHint(message) });
+  const composerTools = document.createElement("div");
+  composerTools.className = "composer-tools";
+  composerTools.append(modeButtons, speech.button);
+  composerWrap.append(composerTools, imagePreviewRow, composerHint, composer);
   body.append(messagesEl, composerWrap);
   dialog.append(header, settingsPanel, body);
 
@@ -753,56 +731,19 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   };
   /** @type {{ id: number, file: File, previewUrl: string }[]} */
   let pendingImages = [];
+  let pendingDocuments = [];
   let pendingImageId = 0;
   let composerHintTimer = 0;
 
   let isStreaming = false;
   const sendGate = createSendGate();
-  let activePort = null;
-  /** 当前一轮对话的 port，用于「停止」发 abort / disconnect */
-  let chatStreamPort = null;
-  let activeTurnController = null;
-  let streamWatchdogId = 0;
-
-  const clearStreamWatchdog = () => {
-    if (streamWatchdogId) {
-      clearTimeout(streamWatchdogId);
-      streamWatchdogId = 0;
-    }
-  };
-
-  const armStreamWatchdog = () => {
-    clearStreamWatchdog();
-    streamWatchdogId = setTimeout(() => {
-      streamWatchdogId = 0;
-      if (!isStreaming) return;
-      activeTurnController?.abort();
-      const p = chatStreamPort;
-      try {
-        p?.postMessage({ type: "abort_chat" });
-      } catch {}
-      setTimeout(() => {
-        if (!isStreaming || chatStreamPort !== p) return;
-        try {
-          p?.disconnect();
-        } catch {}
-        chatStreamPort = null;
-      }, 150);
-    }, 180_000);
-  };
-  const STORAGE_KEY_LLM_CONFIG = "nahida_llm_config";
+  let activeTurn = null;
   const STORAGE_KEY_PAGE_ACTION_ENABLED = "nahida_page_action_enabled";
-  const DEFAULT_LLM_CONFIG = {
-    apiBaseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-    apiKey: ""
-  };
-
   const setSettingsOpen = (open) => {
     settingsPanel.classList.toggle("open", open);
     settingsPanel.setAttribute("aria-hidden", open ? "false" : "true");
     if (open) {
-      fieldKey.focus();
+      modelSettingsButton.focus();
     } else {
       input.focus();
     }
@@ -843,48 +784,49 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     }
   };
 
-  const loadLlmConfigIntoForm = async () => {
-    try {
-      const data = await chrome.storage.local.get([STORAGE_KEY_LLM_CONFIG, STORAGE_KEY_PAGE_ACTION_ENABLED]);
-      const cfg = data?.[STORAGE_KEY_LLM_CONFIG] || {};
-      fieldBaseUrl.value = String(cfg.apiBaseUrl || DEFAULT_LLM_CONFIG.apiBaseUrl);
-      fieldModel.value = String(cfg.model || DEFAULT_LLM_CONFIG.model);
-      fieldKey.value = String(cfg.apiKey || DEFAULT_LLM_CONFIG.apiKey);
-      setGlobalPageActionEnabled(data?.[STORAGE_KEY_PAGE_ACTION_ENABLED] === true);
-      pageActionSettingLoaded = true;
-    } catch {
-      fieldBaseUrl.value = DEFAULT_LLM_CONFIG.apiBaseUrl;
-      fieldModel.value = DEFAULT_LLM_CONFIG.model;
-      fieldKey.value = DEFAULT_LLM_CONFIG.apiKey;
-      setGlobalPageActionEnabled(false);
-      pageActionSettingLoaded = true;
+  const renderChatMode = () => {
+    pureModeButton.setAttribute("aria-pressed", String(pureMode === true));
+    pageModeButton.setAttribute("aria-pressed", String(pureMode === false));
+    pureModeButton.disabled = pageModeButton.disabled = pureMode === null || savingPureMode;
+    speech.update(pureMode === false && modelStatus?.configured && isOfficialDeepSeek(modelStatus), isStreaming);
+    const canSearch = modelStatus?.configured && supportsDeepSeekWeb(modelStatus);
+    const attachLabel = canSearch ? "添加图片或文档（PDF、Office、文本、电子书）" : "添加图片";
+    attachSlot.title = fileInput.title = attachLabel;
+    attachSlot.setAttribute("aria-label", attachLabel);
+    if (pureMode) {
+      input.placeholder = canSearch ? "提问、查资料，或粘贴要阅读的链接" : "输入消息，或添加附件";
+      welcome.textContent = canSearch
+        ? "纯净模式已开启。我可以按需搜索公开资料或阅读你提供的链接，无法访问当前标签页。"
+        : "纯净模式已开启。我可以根据对话和你添加的附件回答，无法访问当前标签页。";
+    } else {
+      input.placeholder = canSearch ? "问我当前页面、查资料，或粘贴链接" : defaultPlaceholder;
+      welcome.textContent = defaultWelcome;
     }
   };
 
-  const saveLlmConfigFromForm = async () => {
-    const next = {
-      apiBaseUrl: String(fieldBaseUrl.value || "").trim() || DEFAULT_LLM_CONFIG.apiBaseUrl,
-      model: String(fieldModel.value || "").trim() || DEFAULT_LLM_CONFIG.model,
-      apiKey: String(fieldKey.value || "").trim()
-    };
-    await chrome.storage.local.set({ [STORAGE_KEY_LLM_CONFIG]: next });
-    return next;
+  const loadModelStatus = async () => {
+    const status = await chrome.runtime.sendMessage({ type: "nahida_model_status" });
+    if (status?.error) throw new Error(status.error);
+    modelStatus = status;
+    renderChatMode();
+    return status;
   };
 
   const ensureApiKeyOrOpenSettings = async () => {
-    try {
-      const data = await chrome.storage.local.get(STORAGE_KEY_LLM_CONFIG);
-      const cfg = data?.[STORAGE_KEY_LLM_CONFIG] || {};
-      const key = String(cfg.apiKey || "").trim();
-      if (key) return true;
-    } catch {}
-    await loadLlmConfigIntoForm();
+    const status = await loadModelStatus();
+    if (status?.configured) return true;
+    settingsHint.textContent = "请在模型与联网设置中填写 API Key。";
     setSettingsOpen(true);
     return false;
   };
 
-  const scrollToBottom = () => {
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+  let followLatest = true;
+  messagesEl.addEventListener("scroll", () => {
+    followLatest = messagesEl.scrollHeight - messagesEl.clientHeight - messagesEl.scrollTop < 32;
+  });
+  const scrollToBottom = (force = false) => {
+    if (force) followLatest = true;
+    if (followLatest) messagesEl.scrollTop = messagesEl.scrollHeight;
   };
 
   const appendMessage = (role, text, opts = {}) => {
@@ -911,7 +853,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       el.appendChild(textEl);
     }
     messagesEl.appendChild(el);
-    scrollToBottom();
+    scrollToBottom(role === "user");
     return el;
   };
 
@@ -935,12 +877,14 @@ const requestStickerDecision = ({ userText, assistantText }) => {
 
   const refreshImagePreviewRow = () => {
     imagePreviewRow.innerHTML = "";
-    const n = pendingImages.length;
+    const n = pendingImages.length + pendingDocuments.length;
     imagePreviewRow.hidden = n === 0;
     if (n === 0) return;
     const meta = document.createElement("div");
     meta.className = "image-preview-meta";
-    meta.textContent = `已选 ${n} 张`;
+    meta.textContent = pendingDocuments.length
+      ? "发送后上传至 DeepSeek，文件保留 24 小时。PDF、Word、PPT 按页计费，支持 OCR 和图文解析。"
+      : `已选 ${n} 张`;
     imagePreviewRow.appendChild(meta);
     for (const item of pendingImages) {
       const wrap = document.createElement("div");
@@ -964,6 +908,24 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       wrap.append(img, removeBtn);
       imagePreviewRow.appendChild(wrap);
     }
+    for (const item of pendingDocuments) {
+      const wrap = document.createElement("div");
+      wrap.className = "document-preview-item";
+      const name = document.createElement("span");
+      name.textContent = (item.fileId ? "已解析 · " : "") + item.file.name;
+      name.title = item.file.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "image-preview-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "移除 " + item.file.name);
+      remove.addEventListener("click", () => {
+        pendingDocuments = pendingDocuments.filter((doc) => doc !== item);
+        refreshImagePreviewRow();
+      });
+      wrap.append(name, remove);
+      imagePreviewRow.appendChild(wrap);
+    }
   };
 
   const revokeAllPendingPreviewUrls = () => {
@@ -976,21 +938,24 @@ const requestStickerDecision = ({ userText, assistantText }) => {
 
   const addPendingImageFiles = async (files) => {
     const raw = Array.from(files || []).filter(Boolean);
-    const beforeLen = pendingImages.length;
-    let remaining = MAX_CHAT_IMAGES - pendingImages.length;
-    if (remaining <= 0) {
+    const contextVersion = chatContextVersion;
+    let added = 0;
+    if (pendingImages.length >= MAX_CHAT_IMAGES) {
       if (raw.length) showComposerHint("已达到 8 张上限，请先移除部分预览图再继续添加。");
       return;
     }
     let skippedBig = 0;
     let skippedDecode = 0;
     for (const file of raw) {
-      if (remaining <= 0) break;
+      if (pendingImages.length >= MAX_CHAT_IMAGES) break;
       if (file.size > MAX_IMAGE_BYTES) {
         skippedBig += 1;
         continue;
       }
-      if (!(await canDecodeAsImage(file))) {
+      const decoded = await canDecodeAsImage(file);
+      if (contextVersion !== chatContextVersion) return;
+      if (pendingImages.length >= MAX_CHAT_IMAGES) break;
+      if (!decoded) {
         skippedDecode += 1;
         continue;
       }
@@ -1001,14 +966,13 @@ const requestStickerDecision = ({ userText, assistantText }) => {
           file,
           previewUrl
         });
-        remaining -= 1;
+        added += 1;
       } catch {}
     }
     refreshImagePreviewRow();
     try {
       imagePreviewRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } catch {}
-    const added = pendingImages.length - beforeLen;
     if (raw.length > 0 && added === 0) {
       if (skippedBig === raw.length) {
         showComposerHint(`图片过大：单张需小于 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB。`);
@@ -1020,20 +984,31 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     }
   };
 
-  const stopStreamingChat = () => {
-    const p = chatStreamPort;
-    if (!p) return;
-    activeTurnController?.abort();
-    try {
-      p.postMessage({ type: "abort_chat" });
-    } catch {}
-    setTimeout(() => {
-      if (!isStreaming || chatStreamPort !== p) return;
-      try {
-        p.disconnect();
-      } catch {}
-      chatStreamPort = null;
-    }, 150);
+  const addAttachments = async (files) => {
+    const images = [];
+    let problem = "";
+    const contextVersion = chatContextVersion;
+    const status = modelStatus || await loadModelStatus();
+    if (contextVersion !== chatContextVersion || isStreaming) return;
+    for (const file of files) {
+      if (!documentPurpose(file.name) || file.type.startsWith("image/")) {
+        images.push(file);
+        continue;
+      }
+      if (!status?.configured || !supportsDeepSeekWeb(status)) {
+        problem = "文档需要官方 DeepSeek Flash。当前模型可以添加图片。";
+        continue;
+      }
+      const error = documentProblem(file);
+      if (error || pendingDocuments.length >= MAX_DOCUMENTS) {
+        problem = file.name + "：" + (error || "一次最多添加 20 份文档。");
+        continue;
+      }
+      pendingDocuments.push({ file });
+    }
+    refreshImagePreviewRow();
+    if (images.length) await addPendingImageFiles(images);
+    if (problem) showComposerHint(problem);
   };
 
   const setInputEnabled = (enabled) => {
@@ -1042,18 +1017,15 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     clearContextButton.disabled = !enabled;
     attachSlot.classList.toggle("attach-disabled", !enabled);
     isStreaming = !enabled;
+    renderChatMode();
     if (enabled) {
-      activeTurnController?.abort();
-      activeTurnController = null;
       sendGate.release();
-      clearStreamWatchdog();
       sendButton.setAttribute("aria-label", "发送");
       sendImg.src = sendIconUrl;
       sendImg.className = "send-icon";
       sendButton.disabled = false;
     } else {
       sendGate.markStreaming();
-      armStreamWatchdog();
       sendButton.setAttribute("aria-label", "停止生成");
       sendImg.src = stopIconUrl;
       sendImg.className = "stop-icon";
@@ -1324,7 +1296,8 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       if (name === "click") {
         return pageController.click(args, {
           signal,
-          canRunQueuedAction: () => pureMode === false && actionContextVersion === chatContextVersion
+          canRunQueuedAction: () => pureMode === false && globalPageActionEnabled &&
+            actionContextVersion === chatContextVersion && (!signal.aborted || signal.reason === "turn_completed")
         });
       }
       if (isCheckedAction) return pageController.setChecked({ ...args, checked: name === "check" ? true : args.checked }, signal);
@@ -1393,9 +1366,11 @@ const requestStickerDecision = ({ userText, assistantText }) => {
 
   const sendChat = () => {
     if (pureMode === null || savingPureMode) return;
-    const text = input.value.trim();
-    const hasImages = pendingImages.length > 0;
-    if ((!text && !hasImages) || isStreaming || !sendGate.tryAcquire()) return;
+    const draft = input.value;
+    const text = draft.trim();
+    const images = pendingImages.slice();
+    const documents = pendingDocuments.slice();
+    if ((!text && !images.length && !documents.length) || isStreaming || !sendGate.tryAcquire()) return;
     const requestContextVersion = chatContextVersion;
     ensureApiKeyOrOpenSettings().then(async (ok) => {
       if (requestContextVersion !== chatContextVersion) return;
@@ -1404,15 +1379,19 @@ const requestStickerDecision = ({ userText, assistantText }) => {
         return;
       }
       try {
-        const snapshotFiles = pendingImages.map((p) => p.file);
-        revokeAllPendingPreviewUrls();
-        pendingImages = [];
-        refreshImagePreviewRow();
-        input.value = "";
-        const dataUrls = await Promise.all(snapshotFiles.map((f) => readFileAsDataUrl(f)));
-        const urls = dataUrls.filter((d) => /^data:image\//i.test(String(d || "")));
+        if (documents.length && !supportsDeepSeekWeb(modelStatus)) throw new Error("当前模型无法解析这些文档，请选择官方 DeepSeek Flash 或移除文档。");
+        const previousCount = chatHistory.reduce((total, message) => total + (message.documentIds?.length || 0), 0);
+        if (documents.length && previousCount + documents.length > MAX_DOCUMENTS) throw new Error("含本轮附件最多引用 20 份文档，请先清空上下文或移除附件。");
+        const urls = await Promise.all(images.map(({ file }) => readFileAsDataUrl(file)));
         if (requestContextVersion !== chatContextVersion) return;
-        doSendChat(text, urls);
+        if (urls.some((url) => !/^data:image\//i.test(url))) throw new Error("图片格式无法发送，请选择 JPG、PNG 或 WebP 图片。");
+        // A user can keep editing while the key check and file reads are pending.
+        if (input.value === draft) input.value = "";
+        for (const { previewUrl } of images) URL.revokeObjectURL(previewUrl);
+        pendingImages = pendingImages.filter((item) => !images.includes(item));
+        pendingDocuments = pendingDocuments.filter((item) => !documents.includes(item));
+        refreshImagePreviewRow();
+        doSendChat(text, urls, { documents, images });
       } catch (error) {
         if (requestContextVersion !== chatContextVersion) return;
         sendGate.release();
@@ -1434,7 +1413,9 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     const turnContextVersion = chatContextVersion;
     const trimmed = String(text || "").trim();
     const urls = Array.isArray(imageDataUrls) ? imageDataUrls.filter(Boolean) : [];
-    if (!trimmed && !urls.length) {
+    const documents = streamOptions.documents || [];
+    const uploads = documents.filter(item => !item.fileId);
+    if (!trimmed && !urls.length && !documents.length) {
       sendGate.release();
       return;
     }
@@ -1445,20 +1426,32 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     if (!bubbleText) {
       bubbleText = trimmed || (urls.length ? "（附图）" : "");
     }
+    if (documents.length) bubbleText = [bubbleText, ...documents.map(({ file }) => "附件 · " + file.name)].filter(Boolean).join("\n");
     appendMessage("user", bubbleText, { imageUrls: urls });
 
     const pageContext =
       includePageContext && chatHistory.length === 0 ? getPageContext() : null;
 
     const questionLine =
-      trimmed || "（用户仅上传了图片，请根据图片回答。）";
+      trimmed || (documents.length ? "请根据我上传的附件概括内容。" : "（用户仅上传了图片，请根据图片回答。）");
 
     const externalData = [];
     if (pageContext) externalData.push({ source: "current_page", data: pageContext });
     if (streamOptions.selectedText != null) {
       externalData.push({ source: "selected_text", data: String(streamOptions.selectedText) });
     }
-    chatHistory.push(createUserMessage(questionLine, urls, externalData));
+    const userMessage = createUserMessage(questionLine, urls, externalData);
+    const cachedIds = documents.map(item => item.fileId).filter(validFileId);
+    if (cachedIds.length) userMessage.documentIds = cachedIds;
+    const restoreAttachments = () => {
+      if (!documents.length) return;
+      pendingDocuments.push(...documents);
+      for (const image of streamOptions.images || []) {
+        pendingImages.push({ ...image, previewUrl: URL.createObjectURL(image.file) });
+      }
+      if (!input.value) input.value = trimmed;
+      refreshImagePreviewRow();
+    };
 
     setInputEnabled(false);
 
@@ -1472,6 +1465,10 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     scrollToBottom();
 
     let rawResponse = "";
+    let reasoning = "";
+    let renderFrame = 0;
+    let renderedThinking = "";
+    let webStatusEl = null;
     let thinkBlockEl = null;
     let thinkContentEl = null;
     let replyContentEl = null;
@@ -1479,12 +1476,9 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       streamOptions.turnUserText != null
         ? String(streamOptions.turnUserText || "")
         : trimmed || (urls.length ? "[用户上传了图片]" : "");
-    let turnHandled = false;
     const turnId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const executionTaskId = String(streamOptions.executionId || turnId);
     let lastExecutionProgress = null;
-    let lastStreamSeq = 0;
-    const streamMessageTypes = new Set(["chunk", "chunk_reset", "progress", "tool_log", "done", "error"]);
     const actionLedger = new Map();
 
     const parseThinkAndReply = (raw) => {
@@ -1494,7 +1488,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       const OPEN_MD = "`think`";
       const CLOSE_HTML = "</think>";
       const CLOSE_MD = "`/think`";
-      let work = String(raw)
+      const work = String(raw)
         .split(OPEN_HTML).join(OPEN)
         .split(OPEN_MD).join(OPEN)
         .split(CLOSE_HTML).join(CLOSE)
@@ -1508,11 +1502,11 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       const afterOpen = openIdx + OPEN.length;
       const closeIdx = work.indexOf(CLOSE, afterOpen);
       if (closeIdx === -1) {
-        return { thinkText: work.slice(afterOpen), replyText: "", thinkClosed: false };
+        return { thinkText: work.slice(afterOpen), replyText: work.slice(0, openIdx), thinkClosed: false };
       }
 
       let thinkText = work.slice(afterOpen, closeIdx);
-      let replyText = work.slice(closeIdx + CLOSE.length);
+      let replyText = work.slice(0, openIdx) + work.slice(closeIdx + CLOSE.length);
       let thinkClosed = true;
 
       while (true) {
@@ -1535,13 +1529,13 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       return { thinkText, replyText, thinkClosed };
     };
 
-
     const ensureThinkBlock = () => {
       if (thinkBlockEl) return;
       thinkBlockEl = document.createElement("div");
       thinkBlockEl.className = "think-block streaming";
 
       const toggle = document.createElement("button");
+      toggle.type = "button";
       toggle.className = "think-toggle";
       toggle.innerHTML = '<span class="think-arrow">▼</span> 思考过程';
       toggle.addEventListener("click", () => {
@@ -1589,8 +1583,8 @@ const requestStickerDecision = ({ userText, assistantText }) => {
         executionResumeButton.type = "button";
         executionResumeButton.className = "execution-resume";
         executionResumeButton.textContent = "继续执行";
-        executionResumeButton.addEventListener("click", () => {
-          if (!lastExecutionProgress || !sendGate.tryAcquire()) return;
+        executionResumeButton.addEventListener("click", (event) => {
+          if (!event.isTrusted || !lastExecutionProgress || !sendGate.tryAcquire()) return;
           executionResumeButton.disabled = true;
           doSendChat("继续执行", [], {
             includePageContext: false,
@@ -1612,67 +1606,183 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       executionProgressTextEl.textContent = display.text;
     };
 
-    const renderStream = (finished) => {
-      const { thinkText, replyText, thinkClosed } = parseThinkAndReply(rawResponse);
+    const responseParts = () => reasoning
+      ? { thinkText: reasoning, replyText: rawResponse, thinkClosed: Boolean(rawResponse) }
+      : parseThinkAndReply(rawResponse);
 
+    const renderStream = (finished) => {
+      const { thinkText, replyText, thinkClosed } = responseParts();
       if (thinkText) {
         ensureThinkBlock();
-        thinkContentEl.innerHTML = renderMarkdown(thinkText, turnPureMode);
-        if (thinkClosed && !finished) {
+        if (thinkText !== renderedThinking) {
+          renderedThinking = thinkText;
+          thinkContentEl.innerHTML = renderMarkdown(thinkText, turnPureMode);
+        }
+        if ((thinkClosed || finished) && thinkBlockEl.classList.contains("streaming")) {
           thinkBlockEl.classList.remove("streaming");
           thinkBlockEl.classList.add("collapsed");
         }
-        if (finished && thinkClosed) {
-          thinkBlockEl.classList.remove("streaming");
-        }
+      } else if (thinkBlockEl) {
+        thinkBlockEl.remove();
+        thinkBlockEl = null;
+        renderedThinking = "";
       }
 
-      const trimmedReply = replyText.replace(/^\n+/, "");
-      if (trimmedReply || (finished && thinkClosed)) {
+      const text = finished ? stripStickerTags(replyText) : replyText.replace(/^\n+/, "");
+      if (text || replyContentEl) {
         ensureReplyContent();
-        replyContentEl.innerHTML = renderMarkdown(trimmedReply, turnPureMode);
+        replyContentEl.innerHTML = renderMarkdown(text, turnPureMode);
       }
-
       scrollToBottom();
     };
 
+    const scheduleRender = () => {
+      if (renderFrame) return;
+      renderFrame = requestAnimationFrame(() => {
+        renderFrame = 0;
+        if (!turn.signal.aborted) renderStream(false);
+      });
+    };
+
+    let port;
     try {
-      activePort = chrome.runtime.connect({ name: "nahida-chat" });
-      chatStreamPort = activePort;
+      port = chrome.runtime.connect({ name: "nahida-chat" });
     } catch (error) {
       typingIndicator.remove();
       assistantEl.classList.replace("assistant", "error");
-      assistantEl.textContent = `连接扩展失败: ${error.message}`;
-      chatStreamPort = null;
+      assistantEl.textContent = `连接扩展失败：${error.message}`;
+      restoreAttachments();
       setInputEnabled(true);
       return;
     }
 
-    const turnPort = activePort;
-    const turnController = new AbortController();
-    activeTurnController = turnController;
-    const webMcp = createWebMcpSession(turnController.signal);
-
-    turnPort.onMessage.addListener((msg) => {
-      if (turnContextVersion !== chatContextVersion) return;
-      if (streamMessageTypes.has(msg?.type)) {
-        const accepted = acceptTurnMessage(turnId, lastStreamSeq, msg);
-        if (!accepted.accepted) return;
-        lastStreamSeq = accepted.lastSeq;
+    const finish = (msg) => {
+      cancelAnimationFrame(renderFrame);
+      if (activeTurn !== turn || turnContextVersion !== chatContextVersion) return;
+      activeTurn = null;
+      setInputEnabled(true);
+      typingIndicator.remove();
+      webStatusEl?.remove();
+      finishExecutionProgress(msg);
+      if (msg.finishReason === "content_filter") {
+        rawResponse = "";
+        reasoning = "";
+      }
+      renderStream(true);
+      const { replyText } = responseParts();
+      const reply = stripStickerTags(replyText);
+      const completed = msg.type === "done";
+      if (!completed && !reply) restoreAttachments();
+      if (completed && msg.title) {
+        title.textContent = msg.title;
+        title.title = msg.title;
       }
 
+      if (reply || (completed && msg.web && msg.finishReason !== "content_filter")) {
+        const answer = { role: "assistant", content: msg.web ? rawResponse : reply };
+        if (msg.deepSeekHistory) answer.deepSeekHistory = msg.deepSeekHistory;
+        else if (msg.status !== "incomplete" && msg.web?.server_tool_calls?.length) answer.server_tool_calls = msg.web.server_tool_calls;
+        if (msg.deepSeekResearch) answer.deepSeekResearch = msg.deepSeekResearch;
+        if (msg.web?.reasoning_content != null) answer.reasoning_content = msg.web.reasoning_content;
+        chatHistory.push(userMessage, answer);
+      }
+      if (completed && reply && !turnPureMode && msg.finishReason !== "content_filter") {
+        speech.addReadButton(assistantEl, reply);
+      }
+      if (msg.web && msg.finishReason !== "content_filter") {
+        renderWebSources(assistantEl, msg.web.annotations, msg.web.server_tool_calls, rawResponse, msg.web.researchSources);
+      }
+
+      let notice = "";
+      if (msg.type === "stopped") notice = uploads.some(item => item.uploadStarted && !item.fileId)
+        ? "已停止等待。DeepSeek 可能仍在解析已提交的文档，解析成功后会计费。"
+        : "已停止生成。";
+      else if (msg.type === "timeout") notice = "等待回复超时，请重试。";
+      else if (msg.type === "disconnected") notice = "连接已断开，请重试。";
+      else if (msg.type === "error") {
+        if (msg.error === "missing_api_key") {
+          notice = "还没有配置 API Key～先去右上角设置一下吧。";
+          setSettingsOpen(true);
+        } else {
+          notice = msg.error || "请求失败，请重试。";
+        }
+      } else if (msg.finishReason === "length") notice = "回复已达模型输出长度上限，可发送“继续”接着回答。";
+      else if (msg.finishReason === "content_filter") notice = "模型服务因内容过滤中止了回复。";
+      else if (!reply) notice = "（纳西妲没有回复内容）";
+      uploads.length = 0;
+      documents.length = 0;
+      if (streamOptions.images) streamOptions.images.length = 0;
+      if (notice) {
+        const status = document.createElement("div");
+        status.className = "tool-log";
+        status.textContent = notice;
+        assistantEl.appendChild(status);
+        if (msg.type === "error" && !reply) assistantEl.classList.replace("assistant", "error");
+      }
+      scrollToBottom();
+      if (!settingsPanel.classList.contains("open") && isDialogOpen) input.focus();
+      if (!completed || !reply || notice || turnPureMode || msg.web?.server_tool_calls?.length || msg.web?.researchSources?.length || lastExecutionProgress?.status === "paused") return;
+      requestStickerDecision({ userText: turnUserText, assistantText: reply }).then((stickerName) => {
+        if (turnContextVersion !== chatContextVersion || !stickerName || !STICKER_URLS[stickerName]) return;
+        const bubble = document.createElement("div");
+        bubble.className = "msg assistant sticker-msg";
+        const img = document.createElement("img");
+        img.className = "sticker";
+        img.src = STICKER_URLS[stickerName];
+        img.alt = stickerName;
+        img.title = stickerName;
+        bubble.appendChild(img);
+        assistantEl.after(bubble);
+        scrollToBottom();
+      }).catch(() => {});
+    };
+
+    const receive = (msg) => {
+      if (turnContextVersion !== chatContextVersion || activeTurn !== turn) return;
+      if (msg.type === "read_document") {
+        const file = uploads[msg.index]?.file;
+        if (!file || !Number.isSafeInteger(msg.offset) || !Number.isSafeInteger(msg.length) ||
+            msg.offset < 0 || msg.length <= 0 || msg.length > FILE_CHUNK_BYTES || msg.offset + msg.length > file.size) {
+          turn.post({ type: "document_chunk", id: msg.id, error: "文档读取范围无效。" });
+          return;
+        }
+        readFileAsDataUrl(file.slice(msg.offset, msg.offset + msg.length)).then((url) => {
+          turn.post({ type: "document_chunk", id: msg.id, data: url.slice(url.indexOf(",") + 1) });
+        }, () => turn.post({ type: "document_chunk", id: msg.id, error: "无法读取所选文档。" }));
+        return;
+      }
+      if (msg.type === "document_ready") {
+        const item = uploads[msg.index];
+        if (item && validFileId(msg.fileId)) {
+          item.fileId = msg.fileId;
+          userMessage.documentIds = documents.map(doc => doc.fileId).filter(validFileId);
+        }
+        return;
+      }
       if (msg?.type === "tool") {
-        if (turnController.signal.aborted) return;
-        if (typingIndicator.parentNode) typingIndicator.remove();
-        runTool(msg.name, msg.args, actionLedger, webMcp, turnController.signal)
-          .then((result) => {
-            if (turnController.signal.aborted) return;
-            turnPort.postMessage({ type: "tool_result", id: msg.id, result });
-          })
-          .catch((error) => {
-            if (turnController.signal.aborted) return;
-            turnPort.postMessage({ type: "tool_result", id: msg.id, result: { error: String(error?.message || error) } });
-          });
+        typingIndicator.remove();
+        runTool(msg.name, msg.args, actionLedger, webMcp, turn.signal)
+          .then((result) => turn.post({ type: "tool_result", id: msg.id, result }))
+          .catch((error) => turn.post({ type: "tool_result", id: msg.id, result: { error: String(error?.message || error) } }));
+        return;
+      }
+      if (msg?.type === "web_status" || msg?.type === "document_status") {
+        if (msg.uploadIndex != null && uploads[msg.uploadIndex]) uploads[msg.uploadIndex].uploadStarted = true;
+        typingIndicator.remove();
+        if (!webStatusEl) {
+          webStatusEl = document.createElement("div");
+          webStatusEl.className = "tool-log";
+          webStatusEl.setAttribute("role", "status");
+          assistantEl.prepend(webStatusEl);
+        }
+        webStatusEl.textContent = msg.text;
+        scrollToBottom();
+        return;
+      }
+      if (msg?.type === "reasoning") {
+        typingIndicator.remove();
+        reasoning += msg.content || "";
+        scheduleRender();
         return;
       }
 
@@ -1697,120 +1807,25 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       if (msg.type === "chunk_reset") {
         if (typingIndicator.parentNode) typingIndicator.remove();
         rawResponse = String(msg.content ?? "");
-        renderStream(false);
+        scheduleRender();
         return;
       }
 
       if (msg.type === "chunk") {
-        if (typingIndicator.parentNode) typingIndicator.remove();
+        typingIndicator.remove();
         rawResponse += msg.content;
-        renderStream(false);
-      } else if (msg.type === "done") {
-        if (turnHandled) return;
-        finishExecutionProgress(msg);
-        turnHandled = true;
-        if (msg.status !== "incomplete") turnController.abort("turn_completed");
-        chatStreamPort = null;
-        turnPort.disconnect();
-        clearStreamWatchdog();
-        if (typingIndicator.parentNode) typingIndicator.remove();
-        renderStream(true);
-        const { replyText } = parseThinkAndReply(rawResponse);
-        const reply = replyText.replace(/^\n+/, "");
-        const cleanedReply = stripStickerTags(reply);
-        if (!cleanedReply.trim() && !rawResponse.trim()) {
-          if (!replyContentEl) {
-            replyContentEl = document.createElement("div");
-            replyContentEl.className = "reply-content";
-            assistantEl.appendChild(replyContentEl);
-          }
-          replyContentEl.innerHTML = renderMarkdown("（纳西妲没有回复内容）");
-        }
-
-        if (replyContentEl) {
-          replyContentEl.innerHTML = renderMarkdown(cleanedReply.replace(/^\n+/, ""), turnPureMode);
-        }
-
-        chatHistory.push({ role: "assistant", content: cleanedReply || rawResponse });
-        setInputEnabled(true);
-        input.focus();
-
-        const stickerPromise = turnPureMode || lastExecutionProgress?.status === "paused"
-          ? Promise.resolve(null)
-          : requestStickerDecision({ userText: turnUserText, assistantText: cleanedReply });
-        stickerPromise.then((stickerName) => {
-            if (turnContextVersion !== chatContextVersion || !stickerName || !STICKER_URLS[stickerName]) return;
-            const bubble = document.createElement("div");
-            bubble.className = "msg assistant sticker-msg";
-            const img = document.createElement("img");
-            img.className = "sticker";
-            img.src = STICKER_URLS[stickerName];
-            img.alt = stickerName;
-            img.title = stickerName;
-            bubble.appendChild(img);
-            assistantEl.after(bubble);
-            scrollToBottom();
-          })
-          .catch(() => {});
-
-        if (activePort === turnPort) activePort = null;
-      } else if (msg.type === "error") {
-        if (turnHandled) return;
-        turnHandled = true;
-        chatStreamPort = null;
-        turnPort.disconnect();
-        clearStreamWatchdog();
-        if (typingIndicator.parentNode) typingIndicator.remove();
-        assistantEl.classList.replace("assistant", "error");
-        if (msg.error === "missing_api_key") {
-          assistantEl.textContent = "还没有配置 API Key～先去右上角设置一下吧。";
-          loadLlmConfigIntoForm().then(() => setSettingsOpen(true)).catch(() => {});
-        } else {
-          assistantEl.textContent = msg.error;
-        }
-        setInputEnabled(true);
-        if (activePort === turnPort) activePort = null;
+        scheduleRender();
       }
-    });
+    };
 
-    turnPort.onDisconnect.addListener(() => {
-      turnController.abort();
-      if (turnContextVersion !== chatContextVersion) return;
-      chatStreamPort = null;
-      if (turnHandled) {
-        if (activePort === turnPort) activePort = null;
-        return;
-      }
-      if (isStreaming) {
-        finishExecutionProgress({ type: "disconnect" });
-        turnHandled = true;
-        clearStreamWatchdog();
-        if (typingIndicator.parentNode) typingIndicator.remove();
-        renderStream(true);
-        const { replyText } = parseThinkAndReply(rawResponse);
-        const reply = replyText.replace(/^\n+/, "");
-        if (!reply.trim() && !rawResponse.trim()) {
-          if (!replyContentEl) {
-            replyContentEl = document.createElement("div");
-            replyContentEl.className = "reply-content";
-            assistantEl.appendChild(replyContentEl);
-          }
-          replyContentEl.innerHTML = renderMarkdown("连接已断开");
-          chatHistory.push({ role: "assistant", content: "连接已断开" });
-        } else {
-          chatHistory.push({ role: "assistant", content: reply || rawResponse });
-        }
-        setInputEnabled(true);
-        if (activePort === turnPort) activePort = null;
-      } else {
-        if (activePort === turnPort) activePort = null;
-      }
-    });
-
-    turnPort.postMessage({
+    const turn = createChatTurn(port, turnId, { onMessage: receive, onFinish: finish });
+    const webMcp = createWebMcpSession(turn.signal);
+    activeTurn = turn;
+    turn.post({
       type: "chat",
       pureMode: turnPureMode,
-      messages: chatHistory,
+      messages: [...chatHistory, userMessage],
+      documents: uploads.map(({ file }) => ({ name: file.name, size: file.size })),
       turnId,
       executionId: executionTaskId,
       resume: streamOptions.resume || undefined
@@ -2025,6 +2040,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     wrapper.classList.toggle("hidden", open);
     if (open) {
       hideSelectionMenu();
+      loadModelStatus().catch(() => {});
       enableKeyboardIsolation();
       dialog.classList.add("open");
       // Force a reflow so the transition reliably runs, then show.
@@ -2036,6 +2052,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
       computeDialogAnchorPosition();
       input.focus();
     } else {
+      speech.stop();
       disableKeyboardIsolation();
       dialog.classList.remove("visible");
       const finishClose = () => {
@@ -2065,7 +2082,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   });
   translateMenuBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (pureMode !== false || savingPureMode) return;
+    if (!e.isTrusted || pureMode !== false || savingPureMode) return;
     const text = pendingSelectionText;
     hideSelectionMenu();
     if (!String(text || "").trim()) return;
@@ -2170,33 +2187,28 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   };
 
   const resetChat = () => {
+    speech.stop();
+    title.textContent = "纳西妲";
+    title.removeAttribute("title");
     chatContextVersion += 1;
-    const port = chatStreamPort;
-    chatStreamPort = null;
-    activePort = null;
+    activeTurn?.stop();
+    activeTurn = null;
     setInputEnabled(true);
-    port?.disconnect();
     chatHistory.length = 0;
     revokeAllPendingPreviewUrls();
     pendingImages = [];
+    pendingDocuments = [];
     refreshImagePreviewRow();
     input.value = "";
     messagesEl.replaceChildren(welcome);
-    scrollToBottom();
+    scrollToBottom(true);
   };
 
   const applyPureMode = (enabled) => {
     const previous = pureMode;
     pureMode = enabled;
-    pureModeToggle.checked = enabled;
-    pureModeToggle.disabled = savingPureMode;
     pageActionToggle.disabled = enabled;
-    input.placeholder = enabled
-      ? "输入消息；Enter 发送，回形针可选图"
-      : defaultPlaceholder;
-    welcome.textContent = enabled
-      ? "纯净模式已开启。你可以直接和纳西妲聊天，网页内容不会加入对话。"
-      : defaultWelcome;
+    renderChatMode();
     hideSelectionMenu();
     if (enabled) {
       apiBuffer.length = 0;
@@ -2217,7 +2229,11 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     if (areaName !== "local") {
       return;
     }
-    if (changes[PURE_MODE_KEY]) applyPureMode(changes[PURE_MODE_KEY].newValue === true);
+    if (changes[LLM_CONFIG_KEY]) loadModelStatus().catch(() => {});
+    if (changes[PURE_MODE_KEY]) {
+      modeChanges++;
+      applyPureMode(changes[PURE_MODE_KEY].newValue === true);
+    }
     const pageActionChange = changes?.[STORAGE_KEY_PAGE_ACTION_ENABLED];
     if (pageActionChange) {
       setGlobalPageActionEnabled(pageActionChange.newValue === true);
@@ -2247,52 +2263,57 @@ const requestStickerDecision = ({ userText, assistantText }) => {
     resetChat();
     input.focus();
   });
-  pureModeToggle.addEventListener("change", async () => {
-    if (pureMode === null || savingPureMode) return;
-    const enabled = pureModeToggle.checked;
+  const switchMode = async (event, enabled) => {
+    if (!event.isTrusted || pureMode === null || pureMode === enabled || savingPureMode) return;
     const previous = pureMode;
+    const changeCount = modeChanges;
     savingPureMode = true;
-    pureModeToggle.disabled = true;
     if (enabled) applyPureMode(true);
+    else renderChatMode();
     try {
       await chrome.storage.local.set({ [PURE_MODE_KEY]: enabled });
-      applyPureMode(enabled);
+      if (modeChanges === changeCount) applyPureMode(enabled);
     } catch {
-      applyPureMode(previous);
-      showComposerHint("纯净模式设置保存失败，请重试。");
+      if (modeChanges === changeCount) applyPureMode(previous);
+      showComposerHint("模式切换失败，请重试。");
     } finally {
       savingPureMode = false;
-      pureModeToggle.disabled = false;
+      renderChatMode();
     }
-  });
-  pageActionToggle.addEventListener("change", () => {
+  };
+  pureModeButton.addEventListener("click", (event) => switchMode(event, true));
+  pageModeButton.addEventListener("click", (event) => switchMode(event, false));
+  pageActionToggle.addEventListener("change", (event) => {
+    if (!event.isTrusted) {
+      pageActionToggle.checked = globalPageActionEnabled;
+      return;
+    }
     saveGlobalPageActionSetting(pageActionToggle.checked).catch(() => {});
   });
-  settingsButton.addEventListener("click", async () => {
-    await Promise.all([loadLlmConfigIntoForm(), loadPureMode()]);
-    setSettingsOpen(true);
+  settingsButton.addEventListener("click", () => {
+    settingsHint.textContent = "";
+    setSettingsOpen(!settingsPanel.classList.contains("open"));
   });
-  settingsCancel.addEventListener("click", () => setSettingsOpen(false));
-  settingsSave.addEventListener("click", async () => {
+  modelSettingsButton.addEventListener("click", async (event) => {
+    if (!event.isTrusted) return;
     try {
-      const next = await saveLlmConfigFromForm();
-      if (!next.apiKey) {
-        // stay open until key is set
-        return;
-      }
-      setSettingsOpen(false);
-    } catch {}
+      const result = await chrome.runtime.sendMessage({ type: "nahida_open_options" });
+      if (!result?.ok) throw new Error(result?.error || "无法打开扩展设置。");
+    } catch (error) {
+      settingsHint.textContent = error.message;
+    }
   });
-  fileInput.addEventListener("change", () => {
+  fileInput.addEventListener("change", (event) => {
+    if (!event.isTrusted) return;
     // 注意：FileList 在部分浏览器实现里是“活的引用”，清空 input.value 可能导致同一引用变空
     const snapshot = Array.from(fileInput.files || []);
     fileInput.value = "";
     if (!snapshot.length) return;
-    addPendingImageFiles(snapshot).catch(() => {});
+    addAttachments(snapshot).catch(error => showComposerHint(error.message));
   });
 
   input.addEventListener("paste", (e) => {
-    if (isStreaming) return;
+    if (!e.isTrusted || isStreaming) return;
     const files = clipboardImageFiles(e);
     if (!files.length) return;
     e.preventDefault();
@@ -2318,21 +2339,22 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   });
   composerWrap.addEventListener("drop", (e) => {
     composerWrap.classList.remove("composer-drag");
-    if (isStreaming) return;
+    if (!e.isTrusted || isStreaming) return;
     e.preventDefault();
     const fl = e.dataTransfer?.files;
-    if (fl?.length) addPendingImageFiles(fl).catch(() => {});
+    if (fl?.length) addAttachments(Array.from(fl)).catch(error => showComposerHint(error.message));
   });
-  sendButton.addEventListener("click", () => {
+  sendButton.addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
     if (isStreaming) {
-      stopStreamingChat();
+      activeTurn?.stop();
       return;
     }
     sendChat();
   });
 
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.isTrusted && event.key === "Enter" && !event.shiftKey && !event.isComposing && !imeComposing) {
       event.preventDefault();
       sendChat();
     }
@@ -2349,7 +2371,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   });
 
   const keyboardIsolationHandler = (event) => {
-    if (!isDialogOpen) return;
+    if (!event.isTrusted || !isDialogOpen) return;
     const activeEl = shadowRoot.activeElement;
     const isEditable =
       activeEl === input ||
@@ -2609,6 +2631,7 @@ const requestStickerDecision = ({ userText, assistantText }) => {
   });
   resizeObserver.observe(dialog);
 
+  window.addEventListener("pagehide", speech.stop);
   chrome.storage.onChanged.addListener(handleStorageChange);
 
   const bootstrap = async () => {

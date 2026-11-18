@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptTurnMessage, createSendGate, drainSseBuffer, TOOL_LIMIT_NOTICE } from "../src/common/streamProtocol.js";
-import { runNativePageAgent, streamFinalResponse } from "../src/background/nativeAgent.js";
+import { acceptTurnMessage, createSendGate, readCompletionEvents, TOOL_LIMIT_NOTICE } from "../src/common/streamProtocol.js";
+import { runNativePageAgent } from "../src/background/nativeAgent.js";
 import { checkedActionPlan } from "../src/page/actions/interaction.js";
 import {
   createExecutionBudget,
@@ -11,12 +11,11 @@ import {
   progressFromToolResult
 } from "../src/background/executionBudget.js";
 
-test("flushes an SSE final buffer without a trailing newline", () => {
-  const partial = drainSseBuffer("", 'data: {"choices":[{"delta":{"content":"最后一段"}}]}');
-  assert.equal(partial.events.length, 0);
-
-  const flushed = drainSseBuffer(partial.remainder, "", true);
-  assert.deepEqual(flushed.events, [{ done: false, content: "最后一段" }]);
+test("flushes an SSE final buffer without a trailing newline", async () => {
+  const last = { choices: [{ delta: { content: "最后一段" }, finish_reason: "stop" }] };
+  const events = [];
+  for await (const event of readCompletionEvents(new Response("data: " + JSON.stringify(last)))) events.push(event);
+  assert.deepEqual(events, [{ done: false, content: "最后一段", finishReason: "stop" }]);
 });
 
 test("send gate only admits one rapid send until the turn releases", () => {
@@ -50,7 +49,7 @@ test("native final response uses streaming and emits ordered chunks", async () =
     const body = new ReadableStream({
       start(controller) {
         controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"你好"}}]}\n'));
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"，世界"}}]}'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"，世界"},"finish_reason":"stop"}]}'));
         controller.close();
       }
     });
@@ -58,14 +57,14 @@ test("native final response uses streaming and emits ordered chunks", async () =
   };
 
   const sent = [];
-  const port = { postMessage(message) { sent.push(message); } };
+  const port = { onDisconnect: eventChannel(), postMessage(message) { sent.push(message); } };
   try {
-    await streamFinalResponse(
+    await runNativePageAgent(
       { apiBaseUrl: "https://example.test/v1", apiKey: "test", model: "test-model" },
       [{ role: "user", content: "说你好" }],
       port,
       new AbortController().signal,
-      "turn-stream"
+      { turnId: "turn-stream" }
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -76,7 +75,7 @@ test("native final response uses streaming and emits ordered chunks", async () =
   assert.deepEqual(sent.filter((item) => item.type === "chunk").map((item) => item.content), ["你好", "，世界"]);
   assert.equal(sent.at(-1).type, "done");
   assert.ok(sent.every((item) => item.turnId === "turn-stream"));
-  assert.deepEqual(sent.map((item) => item.seq), [1, 2, 3]);
+  assert.deepEqual(sent.map((item) => item.seq), sent.map((_, i) => i + 1));
 });
 
 test("checked actions are idempotent and never toggle an already selected target", () => {
@@ -299,22 +298,10 @@ test("resume refreshes the page before the first model decision", async () => {
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     requests.push(body);
-    if (body.stream === true) {
-      const encoder = new TextEncoder();
-      return {
-        ok: true,
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"恢复完成"}}]}\n'));
-            controller.enqueue(encoder.encode("data: [DONE]\n"));
-            controller.close();
-          }
-        })
-      };
-    }
-    return { ok: true, async json() {
-      return { choices: [{ message: { content: "", tool_calls: [] } }] };
-    } };
+    assert.equal(body.stream, true);
+    return new Response('data: {"choices":[{"delta":{"content":"恢复完成"}}]}\n\ndata: [DONE]\n\n', {
+      headers: { "Content-Type": "text/event-stream" }
+    });
   };
 
   const onMessage = eventChannel();
@@ -355,8 +342,59 @@ test("resume refreshes the page before the first model decision", async () => {
 
   const refreshMessage = sent.find((message) => message.type === "tool");
   assert.equal(refreshMessage?.name, "get_page_state");
-  assert.equal(requests[0].stream, false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].stream, true);
   assert.match(requests[0].messages.at(-1).content, /恢复任务后的最新页面状态/);
-  assert.equal(requests[1].stream, true);
   assert.equal(sent.at(-1).type, "done");
+});
+
+test("a provider rejecting streaming tools still executes once and returns its original JSON answer", async t => {
+  const onMessage = eventChannel();
+  const requests = [];
+  const events = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.parallel_tool_calls !== undefined) {
+      return new Response("unknown parameter parallel_tool_calls", { status: 400 });
+    }
+    if (body.stream) return new Response("streaming tool calls not supported", { status: 422 });
+    const toolDone = body.messages.some(message => message.role === "tool");
+    const message = toolDone
+      ? { content: "只有这一份回答。" }
+      : { content: null, reasoning_content: "读取当前页", tool_calls: [
+        { id: "r1", type: "function", function: { name: "read_page", arguments: "{}" } }
+      ] };
+    return Response.json({ choices: [{ finish_reason: toolDone ? "stop" : "tool_calls", message }] });
+  });
+  const port = {
+    onDisconnect: eventChannel(), onMessage,
+    postMessage(message) {
+      events.push(message);
+      if (message.type === "tool") onMessage.emit({ type: "tool_result", id: message.id, result: { text: "正文" } });
+    }
+  };
+  await runNativePageAgent({ model: "test", apiBaseUrl: "https://example.test", apiKey: "test" },
+    [{ role: "user", content: "概括页面" }], port, new AbortController().signal);
+  assert.deepEqual(requests.map(body => body.stream), [true, true, false, false]);
+  assert.ok(requests.every(body => body.tools.length > 0));
+  assert.equal(requests.at(-1).messages.find(message => message.role === "assistant").reasoning_content, "读取当前页");
+  assert.equal(events.filter(event => event.type === "tool").length, 1);
+  assert.deepEqual(events.filter(event => event.type === "chunk").map(event => event.content), ["只有这一份回答。"]);
+  assert.equal(events.at(-1).type, "done");
+});
+
+test("truncated tool output never dispatches a page operation, even if its arguments look complete", async t => {
+  const call = { index: 0, id: "c", type: "function", function: { name: "click", arguments: '{"targetId":"t1"}' } };
+  t.mock.method(globalThis, "fetch", async () => {
+    const choice = { delta: { tool_calls: [call] }, finish_reason: "length" };
+    return new Response("data: " + JSON.stringify({ choices: [choice] }) + "\n\ndata: [DONE]\n\n",
+      { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const events = [];
+  await runNativePageAgent({ model: "test", apiBaseUrl: "https://example.test", apiKey: "test" },
+    [{ role: "user", content: "点击这里" }],
+    { onDisconnect: eventChannel(), postMessage: message => events.push(message) }, new AbortController().signal);
+  assert.ok(!events.some(event => event.type === "tool"));
+  assert.equal(events.at(-1).finishReason, "length");
 });

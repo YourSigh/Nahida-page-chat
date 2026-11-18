@@ -34,6 +34,9 @@ test("only verified executed operations increment the verified operation counter
 test("response end, interruption and pause cannot claim task success", () => {
   const snapshot = { status: "running", usage: { toolExecutions: 1 } };
   assert.match(executionDisplay(snapshot, { type: "done" }).text, /本轮已结束，不代表任务全部完成/u);
-  assert.match(executionDisplay(snapshot, { type: "disconnect" }).text, /已中断，结果待确认/u);
+  for (const type of ["disconnect", "disconnected", "stopped", "timeout", "error"]) {
+    assert.match(executionDisplay(snapshot, { type }).text, /已中断，结果待确认/u, type);
+  }
+  assert.match(executionDisplay(snapshot, { type: "done", status: "incomplete" }).text, /已暂停，任务未完成/u);
   assert.match(executionDisplay({ ...snapshot, status: "paused" }, { type: "done" }).text, /已暂停，任务未完成/u);
 });

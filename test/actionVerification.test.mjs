@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createChatTurn } from "../src/content/chatTurn.js";
 import { clickTarget, selectOptionInTarget, setCheckedTarget, typeIntoTarget } from "../src/page/actions/interaction.js";
 
 const browserFixture = (t) => {
@@ -156,4 +157,43 @@ test("normal turn completion does not cancel an already queued navigation", asyn
   controller.abort("turn_completed");
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(clicks, 1);
+});
+
+test("queued navigation follows the actual chat port's terminal outcome", async (t) => {
+  browserFixture(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const channel = () => {
+    const listeners = new Set();
+    return {
+      addListener: fn => listeners.add(fn),
+      removeListener: fn => listeners.delete(fn),
+      emit(message) { for (const fn of [...listeners]) fn(message); }
+    };
+  };
+  const cases = [
+    ["turn_completed", (port) => port.onMessage.emit({ type: "done" })],
+    ["incomplete", (port) => port.onMessage.emit({ type: "done", status: "incomplete" })],
+    ["error", (port) => port.onMessage.emit({ type: "error", error: "server_error" })],
+    ["disconnected", (port) => port.onDisconnect.emit()],
+    ["stopped", (_port, turn) => turn.stop()],
+    ["timeout", () => t.mock.timers.tick(1)]
+  ];
+  for (const [reason, finish] of cases) {
+    const port = { onMessage: channel(), onDisconnect: channel(), postMessage() {}, disconnect() {} };
+    const turn = createChatTurn(port, "navigation", { onMessage() {}, onFinish() {} });
+    turn.post({ type: "chat" });
+    // Queue immediately before the idle deadline to exercise a timeout while
+    // navigation is still pending, without timing-dependent sleeps.
+    if (reason === "timeout") t.mock.timers.tick(179_999);
+    const link = element("A", { href: "/next" });
+    link.hasAttribute = name => name === "href";
+    let clicks = 0;
+    link.click = () => { clicks++; };
+    const result = await clickTarget(target(link, "link"), { signal: turn.signal });
+    assert.equal(result.status, "queued_navigation");
+    finish(port, turn);
+    assert.equal(turn.signal.reason, reason);
+    t.mock.timers.tick(100);
+    assert.equal(clicks, reason === "turn_completed" ? 1 : 0, reason);
+  }
 });

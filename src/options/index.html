@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型与联网设置 · 纳西妲</title>
+  <link rel="icon" href="../../assets/icon-48.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="index.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../../assets/icon-48.png" alt="" width="40" height="40">
+      <span>纳西妲</span>
+    </header>
+    <h1>模型与联网设置</h1>
+    <form id="settings">
+      <fieldset id="fields" disabled>
+        <div class="section-heading">
+          <h2>模型连接</h2>
+          <button type="button" id="preset">使用 DeepSeek 官方配置</button>
+        </div>
+        <label for="base-url">API 基础地址</label>
+        <input id="base-url" type="url" required spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com">
+        <label for="model">模型名称</label>
+        <input id="model" required spellcheck="false" autocomplete="off" placeholder="deepseek-flash">
+        <label for="api-key">API Key</label>
+        <input id="api-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
+        <p class="hint" id="key-hint">密钥保存在当前浏览器的扩展存储中。</p>
+        <label class="remove" id="remove-row" hidden><input type="checkbox" id="remove-key"> 清除已保存的密钥</label>
+        <section aria-labelledby="mode-heading">
+          <h2 id="mode-heading">DeepSeek 问答</h2>
+          <label for="thinking" class="choice">
+            <span><strong>深度思考</strong><small>让模型在回答前多步推理，必要时反复检索。</small></span>
+            <input id="thinking" type="checkbox" role="switch">
+          </label>
+          <label for="web-safety" class="choice">
+            <span><strong>联网内容审核</strong><small>使用 DeepSeek 的增强审核检查提问、检索结果和回答。</small></span>
+            <input id="web-safety" type="checkbox" role="switch">
+          </label>
+          <p class="hint" id="mode-hint" aria-live="polite"></p>
+        </section>
+        <div class="actions">
+          <p id="status" role="status" aria-live="polite"></p>
+          <button type="submit" class="primary">保存设置</button>
+        </div>
+      </fieldset>
+    </form>
+  </main>
+</body>
+</html>
