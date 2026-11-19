@@ -260,6 +260,7 @@
 .dialog-header {
   position: sticky;
   top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -307,7 +308,7 @@
   position: relative;
 }
 
-.icon-button[aria-label]::after {
+:is(.icon-button[aria-label], .mode-option[data-tooltip])::after {
   content: attr(aria-label);
   position: absolute;
   left: 50%;
@@ -326,7 +327,7 @@
   z-index: 40;
 }
 
-.icon-button[aria-label]::before {
+:is(.icon-button[aria-label], .mode-option[data-tooltip])::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -340,20 +341,16 @@
   z-index: 39;
 }
 
-/* Top-right buttons: tooltip below (avoid dialog overflow clipping) */
-.settings-button[aria-label]::after,
-.clear-context-button[aria-label]::after,
-.close-button[aria-label]::after {
+.mode-option[data-tooltip]::after {
+  content: attr(data-tooltip);
+}
+
+/* Header tooltips open below the controls, inside the dialog. */
+.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::after {
   top: calc(100% + 10px);
 }
-.settings-button[aria-label]::before,
-.clear-context-button[aria-label]::before,
-.close-button[aria-label]::before {
+.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::before {
   top: calc(100% + 6px);
-}
-.settings-button[aria-label]::before,
-.close-button[aria-label]::before {
-  transform: translateX(-50%) rotate(45deg);
 }
 
 /* Send button: tooltip above (keeps it inside dialog) */
@@ -371,26 +368,16 @@
   bottom: calc(100% + 6px);
 }
 
-.icon-button[aria-label]:hover::after,
-.icon-button[aria-label]:hover::before,
-.icon-button[aria-label]:focus-visible::after,
-.icon-button[aria-label]:focus-visible::before {
+.icon-button[aria-label]:is(:hover, :focus-visible)::after,
+.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::after {
   opacity: 1;
-}
-
-.icon-button[aria-label]:hover::after,
-.icon-button[aria-label]:focus-visible::after {
   transform: translateX(-50%) translateY(0);
 }
 
-.icon-button[aria-label]:hover::before,
-.icon-button[aria-label]:focus-visible::before {
+.icon-button[aria-label]:is(:hover, :focus-visible)::before,
+.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::before {
+  opacity: 1;
   transform: translateX(-50%) rotate(45deg) translateY(0);
-}
-
-.send[aria-label]:hover::after,
-.send[aria-label]:focus-visible::after {
-  transform: translateX(-50%) translateY(0);
 }
 
 .icon-button[disabled]::after,
@@ -405,16 +392,28 @@
 }
 
 .clear-context-button {
-  padding: 7px 9px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
   border-radius: 10px;
-  font-size: 12px;
-  font-weight: 550;
-  white-space: nowrap;
+}
+
+.clear-context-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
 }
 
 .clear-context-button:hover {
   background: rgba(200, 70, 70, 0.10);
-  color: rgba(150, 40, 40, 0.92);
+}
+
+.clear-context-button:focus-visible {
+  outline: 2px solid #446e4d;
+  outline-offset: 1px;
 }
 
 .close-button {

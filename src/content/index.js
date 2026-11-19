@@ -525,7 +525,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   const addModeOption = (name, asset) => {
     const option = document.createElement("label");
     option.className = "mode-option";
-    option.title = name + " · 切换模式会开始新对话";
+    option.dataset.tooltip = name;
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "nahida-chat-mode";
@@ -550,7 +550,12 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   clearContextButton.className = "icon-button clear-context-button";
   clearContextButton.type = "button";
   clearContextButton.setAttribute("aria-label", "清空上下文");
-  clearContextButton.textContent = "清空";
+  const clearContextIcon = document.createElement("img");
+  clearContextIcon.className = "clear-context-icon";
+  clearContextIcon.alt = "";
+  clearContextIcon.draggable = false;
+  clearContextIcon.src = chrome.runtime.getURL("assets/clear.png");
+  clearContextButton.appendChild(clearContextIcon);
 
   const settingsButton = document.createElement("button");
   settingsButton.className = "icon-button settings-button";
