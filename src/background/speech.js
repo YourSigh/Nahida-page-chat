@@ -67,7 +67,8 @@ chrome.runtime.onConnect.addListener((port) => {
   const settingsChanged = (changes, area) => {
     if (area !== "local" || controller.signal.aborted) return;
     const config = changes[LLM_CONFIG_KEY];
-    if (changes[PURE_MODE_KEY]?.newValue === true || (config &&
+    const mode = changes[PURE_MODE_KEY];
+    if ((mode && (mode.newValue === true) !== (mode.oldValue === true)) || (config &&
         (config.newValue?.apiKey !== config.oldValue?.apiKey || config.newValue?.apiBaseUrl !== config.oldValue?.apiBaseUrl))) {
       controller.abort();
       try { port.postMessage({ type: "error", error: "设置已变更，语音任务已停止。" }); } catch {}
@@ -83,7 +84,7 @@ chrome.runtime.onConnect.addListener((port) => {
     started = true;
     try {
       const data = await chrome.storage.local.get([LLM_CONFIG_KEY, PURE_MODE_KEY]);
-      if (data[PURE_MODE_KEY] === true) throw new Error("纯净模式下已停用语音工具。");
+      if (data[PURE_MODE_KEY] === true && msg?.type === "tts") throw new Error("纯净模式下已停用朗读。");
       if (controller.signal.aborted) return;
       const config = normalizeLlmConfig(data[LLM_CONFIG_KEY], defaults);
       await runSpeech(config, msg, controller.signal, (event) => port.postMessage(event));

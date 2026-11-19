@@ -589,7 +589,8 @@
     const settingsChanged = (changes, area) => {
       if (area !== "local" || controller.signal.aborted) return;
       const config = changes[LLM_CONFIG_KEY];
-      if (changes[PURE_MODE_KEY]?.newValue === true || config && (config.newValue?.apiKey !== config.oldValue?.apiKey || config.newValue?.apiBaseUrl !== config.oldValue?.apiBaseUrl)) {
+      const mode = changes[PURE_MODE_KEY];
+      if (mode && mode.newValue === true !== (mode.oldValue === true) || config && (config.newValue?.apiKey !== config.oldValue?.apiKey || config.newValue?.apiBaseUrl !== config.oldValue?.apiBaseUrl)) {
         controller.abort();
         try {
           port.postMessage({ type: "error", error: "\u8BBE\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BED\u97F3\u4EFB\u52A1\u5DF2\u505C\u6B62\u3002" });
@@ -607,7 +608,7 @@
       started = true;
       try {
         const data = await chrome.storage.local.get([LLM_CONFIG_KEY, PURE_MODE_KEY]);
-        if (data[PURE_MODE_KEY] === true) throw new Error("\u7EAF\u51C0\u6A21\u5F0F\u4E0B\u5DF2\u505C\u7528\u8BED\u97F3\u5DE5\u5177\u3002");
+        if (data[PURE_MODE_KEY] === true && msg?.type === "tts") throw new Error("\u7EAF\u51C0\u6A21\u5F0F\u4E0B\u5DF2\u505C\u7528\u6717\u8BFB\u3002");
         if (controller.signal.aborted) return;
         const config = normalizeLlmConfig(data[LLM_CONFIG_KEY], defaults2);
         await runSpeech(config, msg, controller.signal, (event) => port.postMessage(event));

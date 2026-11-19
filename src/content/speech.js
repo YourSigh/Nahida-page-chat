@@ -100,77 +100,89 @@ async function transcribe(file, signal) {
   return requestSpeech({ type: "asr", audio: encodeBase64(wav) }, signal);
 }
 
-export function createSpeechControls({ input, messages, onError }) {
-  let available = false;
+export function createSpeechControls({ input, messages, onError, onTranscriptionChange }) {
+  let canTranscribe = false;
+  let canReadAloud = false;
   let current = null;
-  let epoch = 0;
-  const button = document.createElement("button");
-  button.className = "speech-input";
-  button.type = "button";
-  button.textContent = "音频转文字";
-  button.title = "将 120 秒、8 MiB 以内的音频发送给 DeepSeek 转写，按时长计费。识别后可编辑。";
-  button.hidden = true;
 
   const stop = () => {
-    epoch++;
-    current?.controller.abort();
-    if (current) current.button.textContent = current.label;
+    const job = current;
+    if (!job) return;
     current = null;
-  };
-  const run = async (target, pending, operation) => {
-    stop();
-    const job = { button: target, label: target.textContent, controller: new AbortController() };
-    current = job;
-    target.textContent = pending;
-    try { await operation(job.controller.signal); }
-    catch (error) { if (!job.controller.signal.aborted) onError(error.message || "语音服务不可用。"); }
-    finally { if (current === job) stop(); }
+    job.controller.abort();
+    if (job.kind === "asr") {
+      job.files.length = 0;
+      onTranscriptionChange?.(false);
+    } else {
+      job.button.textContent = "朗读";
+    }
   };
 
-  button.addEventListener("click", (event) => {
-    if (!event.isTrusted || !available || button.disabled) return;
-    if (current?.button === button) { stop(); return; }
-    stop();
-    const version = epoch;
-    // Keep the selected file outside the host webpage's DOM.
-    const picker = document.createElement("input");
-    picker.type = "file";
-    picker.accept = "audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.aac,.webm";
-    picker.addEventListener("change", () => {
-      const file = picker.files[0];
-      if (!file || !available || button.disabled || version !== epoch) return;
-      run(button, "停止转写", async (signal) => {
-        const result = await transcribe(file, signal);
-        signal.throwIfAborted();
-        input.value = input.value + (input.value && !/\s$/.test(input.value) ? "\n" : "") + result;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      });
-    }, { once: true });
-    picker.click();
-  });
+  const processFiles = async (job) => {
+    const { signal } = job.controller;
+    try {
+      while (job.files.length && !signal.aborted) {
+        const file = job.files.shift();
+        try {
+          const text = await transcribe(file, signal);
+          if (signal.aborted) break;
+          input.value += (input.value && !/\s$/.test(input.value) ? "\n" : "") + text;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
+        } catch (error) {
+          if (signal.aborted) break;
+          onError(file.name + "：" + (error.message || "转写失败，请重试。"));
+        }
+      }
+    } finally {
+      if (current === job) stop();
+    }
+  };
 
   return {
-    button, stop,
-    update(enabled, streaming) {
-      available = Boolean(enabled);
-      button.hidden = !available;
-      button.disabled = streaming;
-      messages.classList.toggle("speech-enabled", available);
-      if (!available || (streaming && current?.button === button)) stop();
+    stop,
+    update(enabled, streaming, readAloudEnabled = enabled) {
+      canTranscribe = Boolean(enabled) && !streaming;
+      canReadAloud = Boolean(enabled && readAloudEnabled);
+      messages.classList.toggle("speech-enabled", canReadAloud);
+      if ((current?.kind === "asr" && !canTranscribe) || (current?.kind === "tts" && !canReadAloud)) stop();
+    },
+    async transcribeFiles(files) {
+      const selected = Array.from(files);
+      if (!selected.length) return;
+      if (!canTranscribe) {
+        onError("请配置 DeepSeek 官方服务，并在回答完成后添加音频。");
+        return;
+      }
+      if (current?.kind === "asr") {
+        current.files.push(...selected);
+        return current.done;
+      }
+      stop();
+      const job = { kind: "asr", controller: new AbortController(), files: selected };
+      current = job;
+      onTranscriptionChange?.(true);
+      job.done = processFiles(job);
+      return job.done;
     },
     addReadButton(parent, text) {
-      if (!available || !text.trim()) return;
+      if (!canReadAloud || !text.trim()) return;
       const read = document.createElement("button");
       read.type = "button";
       read.className = "read-aloud";
       read.textContent = "朗读";
       read.title = "用 DeepSeek 朗读这条回答，按字符计费";
-      read.addEventListener("click", (event) => {
-        if (!event.isTrusted || !available) return;
+      read.addEventListener("click", async (event) => {
+        if (!event.isTrusted || !canReadAloud) return;
         if (current?.button === read) { stop(); return; }
-        run(read, "停止朗读", (signal) => readAloud(text, signal));
+        stop();
+        const job = { kind: "tts", controller: new AbortController(), button: read };
+        current = job;
+        read.textContent = "停止朗读";
+        try { await readAloud(text, job.controller.signal); }
+        catch (error) { if (!job.controller.signal.aborted) onError(error.message || "语音服务不可用。"); }
+        finally { if (current === job) stop(); }
       });
       parent.appendChild(read);
     }

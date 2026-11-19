@@ -518,24 +518,20 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   const headerActions = document.createElement("div");
   headerActions.className = "dialog-actions";
 
-  const modeGroup = document.createElement("div");
+  const modeGroup = document.createElement("label");
   modeGroup.className = "mode-picker";
-  modeGroup.setAttribute("role", "radiogroup");
-  modeGroup.setAttribute("aria-label", "对话模式（所有标签页）");
-  const addModeRadio = (text, description) => {
-    const label = document.createElement("label");
-    label.title = description + "。切换会在所有标签页开始新对话。";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "nahida-chat-mode";
-    radio.setAttribute("aria-label", text + "模式");
-    radio.disabled = true;
-    label.append(radio, text);
-    modeGroup.appendChild(label);
-    return radio;
-  };
-  const pureModeRadio = addModeRadio("纯净", "使用对话和附件，支持的模型可联网搜索");
-  const pageModeRadio = addModeRadio("网页操作", "可读取当前标签页，启用权限后可操作页面");
+  modeGroup.title = "切换对话模式会在所有标签页开始新对话。";
+  const pureModeLabel = document.createElement("span");
+  pureModeLabel.textContent = "纯净";
+  const modeToggle = document.createElement("input");
+  modeToggle.className = "toggle-switch mode-switch";
+  modeToggle.type = "checkbox";
+  modeToggle.setAttribute("role", "switch");
+  modeToggle.setAttribute("aria-label", "网页操作模式（所有标签页）");
+  modeToggle.disabled = true;
+  const pageModeLabel = document.createElement("span");
+  pageModeLabel.textContent = "网页操作";
+  modeGroup.append(pureModeLabel, modeToggle, pageModeLabel);
 
   let globalPageActionEnabled = false;
   let pageActionSettingLoaded = false;
@@ -606,7 +602,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   pageActionDescription.className = "settings-toggle-description";
   pageActionDescription.textContent = "网页操作模式下，允许纳西妲按你的要求点击、填写、选择和滚动。";
   const pageActionToggle = document.createElement("input");
-  pageActionToggle.className = "settings-toggle";
+  pageActionToggle.className = "toggle-switch";
   pageActionToggle.type = "checkbox";
   pageActionToggle.disabled = true;
   pageActionToggle.setAttribute("role", "switch");
@@ -688,8 +684,32 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   sendButton.appendChild(sendImg);
 
   composer.append(attachSlot, input, sendButton);
-  const speech = createSpeechControls({ input, messages: messagesEl, onError: (message) => showComposerHint(message) });
-  composerWrap.append(speech.button, imagePreviewRow, composerHint, composer);
+  const transcriptionStatus = document.createElement("div");
+  transcriptionStatus.className = "attachment-transcription";
+  transcriptionStatus.hidden = true;
+  const transcriptionLabel = document.createElement("span");
+  transcriptionLabel.setAttribute("role", "status");
+  const cancelTranscription = document.createElement("button");
+  cancelTranscription.className = "icon-button";
+  cancelTranscription.type = "button";
+  cancelTranscription.textContent = "取消";
+  cancelTranscription.setAttribute("aria-label", "取消转写");
+  transcriptionStatus.append(transcriptionLabel, cancelTranscription);
+  const speech = createSpeechControls({
+    input,
+    messages: messagesEl,
+    onError: (message) => showComposerHint(message),
+    onTranscriptionChange(active) {
+      transcriptionStatus.hidden = !active;
+      transcriptionLabel.textContent = active ? "正在转写音频…" : "";
+    }
+  });
+  cancelTranscription.addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
+    speech.stop();
+    input.focus();
+  });
+  composerWrap.append(imagePreviewRow, transcriptionStatus, composerHint, composer);
   body.append(messagesEl, composerWrap);
   dialog.append(header, settingsPanel, body);
 
@@ -785,13 +805,18 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   };
 
   const renderChatMode = () => {
-    pureModeRadio.checked = pureMode === true;
-    pageModeRadio.checked = pureMode === false;
-    pureModeRadio.disabled = pageModeRadio.disabled = pureMode === null;
-    speech.update(pureMode === false && modelStatus?.configured && isOfficialDeepSeek(modelStatus), isStreaming);
+    modeToggle.checked = pureMode === false;
+    modeToggle.disabled = pureMode === null;
+    const canTranscribe = pureMode !== null && modelStatus?.configured && isOfficialDeepSeek(modelStatus);
+    speech.update(canTranscribe, isStreaming, canTranscribe && pureMode === false);
     const canSearch = modelStatus?.configured && supportsDeepSeekWeb(modelStatus);
-    const attachLabel = canSearch ? "添加图片或文档（PDF、Office、文本、电子书）" : "添加图片";
-    attachSlot.title = fileInput.title = attachLabel;
+    const attachmentTypes = ["图片"];
+    if (canSearch) attachmentTypes.push("文档");
+    if (canTranscribe) attachmentTypes.push("音频");
+    const attachLabel = "添加" + attachmentTypes.join("、");
+    attachSlot.title = fileInput.title = canTranscribe
+      ? attachLabel + "。选择音频后立即转写到输入框，按音频时长计费。"
+      : attachLabel;
     attachSlot.setAttribute("aria-label", attachLabel);
     if (pureMode) {
       input.placeholder = canSearch ? "提问、查资料，或粘贴要阅读的链接" : "输入消息，或添加附件";
@@ -986,12 +1011,20 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
 
   const addAttachments = async (files) => {
     const images = [];
+    const audio = [];
     let problem = "";
     const contextVersion = chatContextVersion;
     const status = modelStatus || await loadModelStatus();
-    if (contextVersion !== chatContextVersion || isStreaming) return;
+    if (contextVersion !== chatContextVersion || isStreaming || savingPureMode || !isDialogOpen) return;
+    const canTranscribe = status?.configured && isOfficialDeepSeek(status);
     for (const file of files) {
-      if (!documentPurpose(file.name) || file.type.startsWith("image/")) {
+      const imageType = file.type.startsWith("image/");
+      if (!imageType && (file.type.startsWith("audio/") || /\.(?:wav|mp3|m4a|ogg|opus|flac|aac|webm)$/i.test(file.name))) {
+        if (canTranscribe) audio.push(file);
+        else problem = "音频转写需要在模型设置中配置 DeepSeek 官方服务。";
+        continue;
+      }
+      if (imageType || !documentPurpose(file.name)) {
         images.push(file);
         continue;
       }
@@ -1007,8 +1040,10 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
       pendingDocuments.push({ file });
     }
     refreshImagePreviewRow();
+    const transcribing = audio.length ? speech.transcribeFiles(audio) : undefined;
     if (images.length) await addPendingImageFiles(images);
-    if (problem) showComposerHint(problem);
+    if (problem && contextVersion === chatContextVersion) showComposerHint(problem);
+    await transcribing;
   };
 
   const setInputEnabled = (enabled) => {
@@ -2286,8 +2321,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   modeGroup.addEventListener("click", (event) => {
     if (!event.isTrusted || savingPureMode) event.preventDefault();
   });
-  pureModeRadio.addEventListener("change", (event) => switchMode(event, true));
-  pageModeRadio.addEventListener("change", (event) => switchMode(event, false));
+  modeToggle.addEventListener("change", (event) => switchMode(event, !modeToggle.checked));
   pageActionToggle.addEventListener("change", (event) => {
     if (!event.isTrusted) {
       pageActionToggle.checked = globalPageActionEnabled;

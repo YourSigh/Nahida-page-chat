@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ASR_RATE, encodeWav, mixToMono, decodeBase64, encodeBase64, splitSpeechText } from "../src/common/speech.js";
+import { PURE_MODE_KEY } from "../src/common/chatMode.js";
+import { LLM_CONFIG_KEY } from "../src/common/llmConfig.js";
 
 test("encodes a little endian mono 16 kHz PCM WAV, preserving endpoints and clipping peaks", () => {
   const wav = encodeWav(Float32Array.from([-2, -1, 0, 1, 2]));
@@ -36,9 +38,16 @@ test("long answers fit per-request TTS character/JSON limits with Unicode kept i
 test("speech requests use the official multipart/stream contracts and keep credentials in the worker", async t => {
   const oldChrome = globalThis.chrome;
   t.after(() => { if (oldChrome) globalThis.chrome = oldChrome; else delete globalThis.chrome; });
-  globalThis.chrome = { runtime: { onConnect: { addListener() {} } } };
-  const { runSpeech } = await import("../src/background/speech.js");
   const config = { apiBaseUrl: "https://api.deepseek.com/v1", apiKey: "test-key" };
+  let connect;
+  globalThis.chrome = {
+    runtime: { id: "extension", onConnect: { addListener(listener) { connect = listener; } } },
+    storage: {
+      local: { get: async () => ({ [PURE_MODE_KEY]: true, [LLM_CONFIG_KEY]: config }) },
+      onChanged: { addListener() {}, removeListener() {} }
+    }
+  };
+  const { runSpeech } = await import("../src/background/speech.js");
   const opts = [];
   const results = [];
   const signal = new AbortController().signal;
@@ -61,4 +70,25 @@ test("speech requests use the official multipart/stream contracts and keep crede
   await assert.rejects(runSpeech({ ...config, apiBaseUrl: "https://custom.test" }, { type: "tts", text: "测试" }, signal, () => {}));
   await assert.rejects(runSpeech(config, { type: "tts", text: "字".repeat(5001) }, signal, () => {}));
   assert.equal(opts.length, 2);
+
+  await t.test("the pure-mode port transcribes attachments and keeps read-aloud disabled", async () => {
+    async function request(message) {
+      let receive;
+      let disconnect;
+      const events = [];
+      connect({
+        name: "nahida-speech",
+        sender: { id: "extension" },
+        onMessage: { addListener(listener) { receive = listener; } },
+        onDisconnect: { addListener(listener) { disconnect = listener; } },
+        postMessage(event) { events.push(event); }
+      });
+      await receive(message);
+      disconnect();
+      return events;
+    }
+    assert.deepEqual(await request({ type: "asr", audio: btoa("RIFF") }), [{ type: "done", text: "识别结果" }]);
+    assert.equal((await request({ type: "tts", text: "测试" }))[0]?.type, "error");
+    assert.equal(opts.length, 3);
+  });
 });
