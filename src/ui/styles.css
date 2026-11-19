@@ -71,6 +71,7 @@
   width: min(420px, calc(100vw - 40px));
   height: min(520px, calc(100vh - 40px));
   min-width: 280px;
+  container-type: inline-size;
   min-height: 220px;
   max-width: calc(100vw - 40px);
   max-height: calc(100vh - 40px);
@@ -442,7 +443,39 @@
 .dialog-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex: none;
+  gap: 8px;
+}
+
+.mode-picker,
+.mode-picker label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mode-picker {
+  gap: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mode-picker label {
+  gap: 3px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.mode-picker input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: #42734b;
+  cursor: inherit;
+}
+
+@container (max-width: 340px) {
+  .dialog-header { gap: 4px; padding-inline: 6px; }
+  .dialog-actions, .mode-picker { gap: 4px; }
 }
 
 .settings-button {
@@ -1000,34 +1033,7 @@
   transition: box-shadow 120ms ease, background 120ms ease;
 }
 
-.composer-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mode-buttons {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid #c4d3c5;
-  border-radius: 9px;
-  background: #fbfcf8;
-}
-.mode-buttons button {
-  border: 0;
-  border-radius: 6px;
-  padding: 4px 8px;
-  background: transparent;
-  color: #45624b;
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.4;
-  cursor: pointer;
-}
-.mode-buttons button[aria-pressed="true"] { background: #dceadc; color: #244a2f; }
-.mode-buttons button:focus-visible { outline: 2px solid #477e55; }
-.mode-buttons button:disabled { cursor: default; }
+.speech-input { align-self: flex-start; }
 .speech-input, .read-aloud {
   cursor: pointer;
   border: 1px solid #c4d3c5;

@@ -518,6 +518,25 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   const headerActions = document.createElement("div");
   headerActions.className = "dialog-actions";
 
+  const modeGroup = document.createElement("div");
+  modeGroup.className = "mode-picker";
+  modeGroup.setAttribute("role", "radiogroup");
+  modeGroup.setAttribute("aria-label", "对话模式（所有标签页）");
+  const addModeRadio = (text, description) => {
+    const label = document.createElement("label");
+    label.title = description + "。切换会在所有标签页开始新对话。";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "nahida-chat-mode";
+    radio.setAttribute("aria-label", text + "模式");
+    radio.disabled = true;
+    label.append(radio, text);
+    modeGroup.appendChild(label);
+    return radio;
+  };
+  const pureModeRadio = addModeRadio("纯净", "使用对话和附件，支持的模型可联网搜索");
+  const pageModeRadio = addModeRadio("网页操作", "可读取当前标签页，启用权限后可操作页面");
+
   let globalPageActionEnabled = false;
   let pageActionSettingLoaded = false;
 
@@ -550,7 +569,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   closeImg.src = chrome.runtime.getURL("assets/close.png");
   closeButton.appendChild(closeImg);
 
-  headerActions.append(clearContextButton, settingsButton, closeButton);
+  headerActions.append(modeGroup, clearContextButton, settingsButton, closeButton);
   header.append(title, headerActions);
 
   const settingsPanel = document.createElement("div");
@@ -615,22 +634,6 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   const composerWrap = document.createElement("div");
   composerWrap.className = "composer-wrap";
 
-  const modeButtons = document.createElement("div");
-  modeButtons.className = "mode-buttons";
-  modeButtons.setAttribute("role", "group");
-  modeButtons.setAttribute("aria-label", "对话模式（所有标签页）");
-  const createModeButton = (label, description) => {
-    const modeButton = document.createElement("button");
-    modeButton.type = "button";
-    modeButton.textContent = label;
-    modeButton.title = description + "。切换会在所有标签页开始新对话。";
-    modeButton.disabled = true;
-    return modeButton;
-  };
-  const pureModeButton = createModeButton("纯净模式", "仅使用对话和附件，支持的模型可联网搜索");
-  const pageModeButton = createModeButton("网页操作模式", "可读取当前标签页，启用权限后可操作页面");
-  modeButtons.append(pureModeButton, pageModeButton);
-
   let modelStatus = null;
 
   const imagePreviewRow = document.createElement("div");
@@ -686,10 +689,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
 
   composer.append(attachSlot, input, sendButton);
   const speech = createSpeechControls({ input, messages: messagesEl, onError: (message) => showComposerHint(message) });
-  const composerTools = document.createElement("div");
-  composerTools.className = "composer-tools";
-  composerTools.append(modeButtons, speech.button);
-  composerWrap.append(composerTools, imagePreviewRow, composerHint, composer);
+  composerWrap.append(speech.button, imagePreviewRow, composerHint, composer);
   body.append(messagesEl, composerWrap);
   dialog.append(header, settingsPanel, body);
 
@@ -785,9 +785,9 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   };
 
   const renderChatMode = () => {
-    pureModeButton.setAttribute("aria-pressed", String(pureMode === true));
-    pageModeButton.setAttribute("aria-pressed", String(pureMode === false));
-    pureModeButton.disabled = pageModeButton.disabled = pureMode === null || savingPureMode;
+    pureModeRadio.checked = pureMode === true;
+    pageModeRadio.checked = pureMode === false;
+    pureModeRadio.disabled = pageModeRadio.disabled = pureMode === null;
     speech.update(pureMode === false && modelStatus?.configured && isOfficialDeepSeek(modelStatus), isStreaming);
     const canSearch = modelStatus?.configured && supportsDeepSeekWeb(modelStatus);
     const attachLabel = canSearch ? "添加图片或文档（PDF、Office、文本、电子书）" : "添加图片";
@@ -2264,12 +2264,14 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
     input.focus();
   });
   const switchMode = async (event, enabled) => {
-    if (!event.isTrusted || pureMode === null || pureMode === enabled || savingPureMode) return;
+    if (!event.isTrusted || pureMode === null || pureMode === enabled || savingPureMode) {
+      renderChatMode();
+      return;
+    }
     const previous = pureMode;
     const changeCount = modeChanges;
     savingPureMode = true;
     if (enabled) applyPureMode(true);
-    else renderChatMode();
     try {
       await chrome.storage.local.set({ [PURE_MODE_KEY]: enabled });
       if (modeChanges === changeCount) applyPureMode(enabled);
@@ -2281,8 +2283,11 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
       renderChatMode();
     }
   };
-  pureModeButton.addEventListener("click", (event) => switchMode(event, true));
-  pageModeButton.addEventListener("click", (event) => switchMode(event, false));
+  modeGroup.addEventListener("click", (event) => {
+    if (!event.isTrusted || savingPureMode) event.preventDefault();
+  });
+  pureModeRadio.addEventListener("change", (event) => switchMode(event, true));
+  pageModeRadio.addEventListener("change", (event) => switchMode(event, false));
   pageActionToggle.addEventListener("change", (event) => {
     if (!event.isTrusted) {
       pageActionToggle.checked = globalPageActionEnabled;
@@ -2382,6 +2387,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
 
     // Cmd+Enter -> newline (not send).
     if (
+      activeEl === input &&
       event.type === "keydown" &&
       event.key === "Enter" &&
       event.metaKey &&
@@ -2465,13 +2471,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
     if (!isDialogOpen || event.button !== 0) {
       return;
     }
-    if (closeButton.contains(event.target)) {
-      return;
-    }
-    if (settingsButton.contains(event.target)) {
-      return;
-    }
-    if (clearContextButton.contains(event.target)) {
+    if (headerActions.contains(event.target)) {
       return;
     }
     const rect = dialog.getBoundingClientRect();
