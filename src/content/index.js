@@ -518,20 +518,30 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   const headerActions = document.createElement("div");
   headerActions.className = "dialog-actions";
 
-  const modeGroup = document.createElement("label");
+  const modeGroup = document.createElement("div");
   modeGroup.className = "mode-picker";
-  modeGroup.title = "切换对话模式会在所有标签页开始新对话。";
-  const pureModeLabel = document.createElement("span");
-  pureModeLabel.textContent = "纯净";
-  const modeToggle = document.createElement("input");
-  modeToggle.className = "toggle-switch mode-switch";
-  modeToggle.type = "checkbox";
-  modeToggle.setAttribute("role", "switch");
-  modeToggle.setAttribute("aria-label", "网页操作模式（所有标签页）");
-  modeToggle.disabled = true;
-  const pageModeLabel = document.createElement("span");
-  pageModeLabel.textContent = "网页操作";
-  modeGroup.append(pureModeLabel, modeToggle, pageModeLabel);
+  modeGroup.setAttribute("role", "radiogroup");
+  modeGroup.setAttribute("aria-label", "对话模式（所有标签页）");
+  const addModeOption = (name, asset) => {
+    const option = document.createElement("label");
+    option.className = "mode-option";
+    option.title = name + " · 切换模式会开始新对话";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "nahida-chat-mode";
+    radio.disabled = true;
+    radio.setAttribute("aria-label", name);
+    const icon = document.createElement("img");
+    icon.className = "mode-icon";
+    icon.src = chrome.runtime.getURL(asset);
+    icon.alt = "";
+    icon.draggable = false;
+    option.append(radio, icon);
+    modeGroup.appendChild(option);
+    return radio;
+  };
+  const pureModeRadio = addModeOption("纯净模式", "assets/mode-pure.png");
+  const pageModeRadio = addModeOption("网页操作模式", "assets/mode-page.png");
 
   let globalPageActionEnabled = false;
   let pageActionSettingLoaded = false;
@@ -805,8 +815,9 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   };
 
   const renderChatMode = () => {
-    modeToggle.checked = pureMode === false;
-    modeToggle.disabled = pureMode === null;
+    pureModeRadio.checked = pureMode === true;
+    pageModeRadio.checked = pureMode === false;
+    pureModeRadio.disabled = pageModeRadio.disabled = pureMode === null;
     const canTranscribe = pureMode !== null && modelStatus?.configured && isOfficialDeepSeek(modelStatus);
     speech.update(canTranscribe, isStreaming, canTranscribe && pureMode === false);
     const canSearch = modelStatus?.configured && supportsDeepSeekWeb(modelStatus);
@@ -2321,7 +2332,8 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
   modeGroup.addEventListener("click", (event) => {
     if (!event.isTrusted || savingPureMode) event.preventDefault();
   });
-  modeToggle.addEventListener("change", (event) => switchMode(event, !modeToggle.checked));
+  pureModeRadio.addEventListener("change", (event) => switchMode(event, true));
+  pageModeRadio.addEventListener("change", (event) => switchMode(event, false));
   pageActionToggle.addEventListener("change", (event) => {
     if (!event.isTrusted) {
       pageActionToggle.checked = globalPageActionEnabled;
