@@ -38,16 +38,11 @@ export const isVisible = (element) => {
 
 export const canReceivePointer = (element) => {
   if (!isVisible(element)) return false;
-  let current = element;
-  let guard = 0;
-  while (current && guard < 40) {
-    guard += 1;
-    try {
-      if (window.getComputedStyle(current).pointerEvents === "none") return false;
-    } catch {}
-    current = composedParent(current);
+  try {
+    return window.getComputedStyle(element).pointerEvents !== "none";
+  } catch {
+    return true;
   }
-  return true;
 };
 
 export const isInViewport = (element) => {
@@ -58,10 +53,7 @@ export const isInViewport = (element) => {
 export const isDisabled = (element) =>
   Boolean(element?.disabled) || element?.getAttribute?.("aria-disabled") === "true";
 
-export const isExtensionElement = (element, extensionHost) =>
-  element === extensionHost || Boolean(extensionHost?.contains?.(element));
-
-const composedContains = (ancestor, element) => {
+export const composedContains = (ancestor, element) => {
   if (!ancestor || !element) return false;
   if (ancestor === element || ancestor.contains?.(element)) return true;
   let current = element;
@@ -73,6 +65,8 @@ const composedContains = (ancestor, element) => {
   }
   return false;
 };
+
+export const isExtensionElement = (element, extensionHost) => composedContains(extensionHost, element);
 
 // Resolve the foremost page hit, descending open shadow roots. The extension's
 // own chat is not a page blocker; no real page overlay is filtered out.
@@ -89,16 +83,33 @@ const topPageHit = (root, x, y, extensionHost, seen = new Set()) => {
   return hit;
 };
 
-export const pointerBlockReason = (element, { extensionHost } = {}) => {
-  if (!canReceivePointer(element)) return "目标当前无法接收点击。";
+export const activeModal = ({ extensionHost } = {}) => {
   let modalElements = [];
   try {
     modalElements = [...document.querySelectorAll(":modal, [role='dialog'][aria-modal='true'], [role='alertdialog'][aria-modal='true']")];
   } catch {
     try { modalElements = [...document.querySelectorAll("[role='dialog'][aria-modal='true'], [role='alertdialog'][aria-modal='true']")]; } catch {}
   }
-  const modal = modalElements.find((node) => !isExtensionElement(node, extensionHost) && isVisible(node) && !composedContains(node, element));
-  if (modal) return "页面有模态对话框，目标位于对话框外；请先处理对话框。";
+  const visible = modalElements.filter((node) => !isExtensionElement(node, extensionHost) && isVisible(node) && node.getAttribute?.("aria-hidden") !== "true");
+  if (visible.length < 2 || typeof document.elementsFromPoint !== "function") return visible.at(-1) || null;
+
+  // A dialog underneath another portal can remain visible in the DOM even
+  // though it no longer receives pointer hits. Prefer the frontmost candidate.
+  try {
+    return visible.findLast((node) => {
+      const { left, right, top, bottom } = rectFor(node);
+      const x = (Math.max(0, left) + Math.min(window.innerWidth, right)) / 2;
+      const y = (Math.max(0, top) + Math.min(window.innerHeight, bottom)) / 2;
+      return composedContains(node, topPageHit(document, x, y, extensionHost));
+    }) || visible.at(-1);
+  } catch {
+    return visible.at(-1);
+  }
+};
+
+export const pointerBlockReason = (element, { extensionHost, modal = activeModal({ extensionHost }) } = {}) => {
+  if (!canReceivePointer(element)) return "目标当前无法接收点击。";
+  if (modal && !composedContains(modal, element)) return "页面有模态对话框，目标位于对话框外；请先处理对话框。";
   // Older DOM adapters without hit testing cannot establish occlusion.
   if (typeof document.elementsFromPoint !== "function") return "";
   const rect = rectFor(element);
@@ -106,8 +117,10 @@ export const pointerBlockReason = (element, { extensionHost } = {}) => {
   const top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom);
   if (right <= left || bottom <= top) return "目标不在可点击视口内，请重新读取页面状态。";
   try {
-    const hit = topPageHit(document, (left + right) / 2, (top + bottom) / 2, extensionHost);
-    return hit && composedContains(element, hit) ? "" : "目标被页面中的其他元素遮挡，请先处理遮挡并重新读取页面状态。";
+    const points = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+    const hit = points.some(([x, y]) => composedContains(element, topPageHit(document,
+      left + (right - left) * x, top + (bottom - top) * y, extensionHost)));
+    return hit ? "" : "目标被页面中的其他元素遮挡，请先处理遮挡并重新读取页面状态。";
   } catch {
     return "无法确认目标是否被遮挡，请重新读取页面状态。";
   }

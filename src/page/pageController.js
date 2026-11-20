@@ -1,4 +1,5 @@
 import { clickTarget, pressKeyOnTarget, reverifyReboundAction, scrollTarget, selectOptionInTarget, setCheckedTarget, typeIntoTarget } from "./actions/interaction.js";
+import { createChoiceGroupTools } from "./choiceGroups.js";
 import { collectSemanticTargets } from "./perception/collectTargets.js";
 import {
   accessibleNameFor,
@@ -11,7 +12,7 @@ import {
   optionKeyFor,
   roleFor
 } from "./perception/semantic.js";
-import { isDisabled, isInViewport, isVisible, rectFor } from "./perception/visibility.js";
+import { activeModal, composedContains, isDisabled, isInViewport, isVisible, rectFor } from "./perception/visibility.js";
 import { rankTargets } from "./ranking/rankTargets.js";
 import { TargetRegistry } from "./registry/targetRegistry.js";
 import { meaningfulChanges, snapshotTargetState } from "./verification/stateSnapshot.js";
@@ -150,8 +151,12 @@ export function createPageController({ extensionHost } = {}) {
   const registry = new TargetRegistry({ discover });
 
   const buildSnapshot = ({ region = "nearby" } = {}) => {
-    const discovered = discover();
-    const ranked = rankTargets(discovered, { region: normalizedRegion(region) });
+    const modal = activeModal({ extensionHost });
+    const dialogOnly = Boolean(modal || region === "dialog");
+    const discovered = dialogOnly
+      ? (modal ? discover().filter(({ clickElement }) => composedContains(modal, clickElement)) : [])
+      : discover();
+    const ranked = rankTargets(discovered, { region: dialogOnly ? "all" : normalizedRegion(region) });
     // Count semantic question groups from the complete discovery result, not
     // from the nearby target slice. Otherwise a long form can report 2/8 just
     // because six questions are below the fold.
@@ -162,7 +167,8 @@ export function createPageController({ extensionHost } = {}) {
     const entries = registry.registerSnapshot(ranked.targets.slice(0, MAX_REGISTERED_TARGETS));
     return {
       entries,
-      region: ranked.region,
+      region: dialogOnly ? "dialog" : ranked.region,
+      dialog: modal ? { text: clip(modal.innerText || modal.textContent || "", 1_000) } : undefined,
       didFallback: ranked.didFallback,
       discoveredCount: discovered.length,
       registeredCount: entries.length,
@@ -185,6 +191,7 @@ export function createPageController({ extensionHost } = {}) {
     return {
       snapshotVersion: registry.snapshotVersion,
       region: snapshot.region,
+      dialog: snapshot.dialog,
       regionFallback: snapshot.didFallback || undefined,
       totalTargets,
       discoveredCount: snapshot.discoveredCount,
@@ -216,7 +223,7 @@ export function createPageController({ extensionHost } = {}) {
         y: Math.round(window.scrollY),
         maxY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight))
       },
-      text: pageText(clampNumber(maxText, 3_000, 500, MAX_TEXT)),
+      text: targetPage.region === "dialog" ? (targetPage.dialog?.text || "") : pageText(clampNumber(maxText, 3_000, 500, MAX_TEXT)),
       ...targetPage,
       note: `${targetPage.note} targetId 优先在当前快照中使用；若 Vue/React 重绘了同一控件，运行时会按指纹尝试安全重绑。找不到目标不代表页面是 canvas，可调用 list_targets 切换区域或翻页。`
     };
@@ -318,8 +325,18 @@ export function createPageController({ extensionHost } = {}) {
       return { error: "目标不是单选、多选或开关控件。", target: beforeTarget };
     }
     const beforeState = snapshotTargetState(resolved.candidate);
-    return finalizeAction(await setCheckedTarget(resolved.candidate, { checked, signal }), resolved, beforeTarget, beforeState);
+    return finalizeAction(await setCheckedTarget(resolved.candidate, { checked, signal, extensionHost }), resolved, beforeTarget, beforeState);
   };
+
+  const choiceGroups = createChoiceGroupTools({
+    discover: () => {
+      const modal = activeModal({ extensionHost });
+      const candidates = discover();
+      return modal ? candidates.filter(({ clickElement }) => composedContains(modal, clickElement)) : candidates;
+    },
+    registerTargets: (candidates) => registry.registerSnapshot(candidates),
+    setChecked
+  });
 
   const check = async ({ targetId } = {}) => setChecked({ targetId, checked: true });
 
@@ -352,7 +369,7 @@ export function createPageController({ extensionHost } = {}) {
     if (resolved?.error) return resolved;
     const beforeTarget = resolved ? targetSnapshot(resolved.id, resolved.candidate) : null;
     const beforeState = resolved ? snapshotTargetState(resolved.candidate) : null;
-    const result = await scrollTarget({ target: resolved?.candidate, direction, amount });
+    const result = await scrollTarget({ target: resolved?.candidate, direction, amount, extensionHost });
     return resolved ? finalizeAction(result, resolved, beforeTarget, beforeState) : result;
   };
 
@@ -366,6 +383,8 @@ export function createPageController({ extensionHost } = {}) {
     refresh: ({ maxElements = 60, maxText = 3_000, region = "all" } = {}) => getPageState({ maxElements, maxText, region, page: 1 }),
     getPageState,
     listTargets,
+    listChoiceGroups: choiceGroups.list,
+    applyChoiceGroups: choiceGroups.apply,
     getTargetState,
     describeTarget,
     click,

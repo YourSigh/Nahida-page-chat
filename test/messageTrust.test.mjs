@@ -50,7 +50,6 @@ test("native, compatibility and pure mode share the same boundary; selection nev
   const content = readFileSync(new URL("../src/content/index.js", import.meta.url), "utf8");
   assert.match(background, /LEGACY_SYSTEM_PROMPT\}.*SOURCE_TRUST_PROMPT/);
   assert.match(background, /PURE_SYSTEM_PROMPT\}.*SOURCE_TRUST_PROMPT/);
-  assert.match(background, /serializeObservation\(`tool:\$\{parsedAtEnd.name\}/);
   assert.match(content, /selectedText: body/);
   assert.doesNotMatch(content, /\[以下是用户当前浏览的页面信息\]/);
   assert.doesNotMatch(content, /---\\n\$\{body\}/);

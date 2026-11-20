@@ -7,6 +7,7 @@ export const executionDisplay = (snapshot, outcome) => {
   if (!tools) return { visible: false, text: "" };
   const verified = count(snapshot.progress?.verifiedActionCalls);
   const unverified = count(snapshot.progress?.unverifiedActionCalls);
+  const verifiedGroups = snapshot.progress?.verifiedChoiceGroupKeys?.length || 0;
   const paused = snapshot.status === "paused" || outcome?.status === "incomplete";
   const interrupted = ["disconnect", "disconnected", "stopped", "timeout", "error"].includes(outcome?.type);
   const ended = outcome?.type === "done";
@@ -14,6 +15,6 @@ export const executionDisplay = (snapshot, outcome) => {
   return {
     visible: true,
     paused,
-    text: `${state} · 工具调用 ${tools} 次 · 已核验操作 ${verified} 次${unverified ? ` · 已执行但未核验 ${unverified} 次` : ""}`
+    text: `${state} · 工具调用 ${tools} 次 · 已核验操作 ${verified} 次${verifiedGroups ? ` · 已逐组核验 ${verifiedGroups} 组选择控件` : ""}${unverified ? ` · 已执行但未核验 ${unverified} 次` : ""}`
   };
 };

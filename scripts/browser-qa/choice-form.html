@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>本地答题流程验收</title>
+<style>
+  body { margin: 24px; font: 16px system-ui; }
+  main { max-width: 700px; }
+  #question-scroll { height: 360px; overflow-y: auto; border: 1px solid #ccc; padding: 12px; }
+  .question { padding: 12px; margin-bottom: 12px; border: 1px solid #ddd; }
+  .question-title { font-weight: 600; }
+  .el-radio, .el-checkbox { display: block; margin: 8px 0; cursor: pointer; }
+  .el-radio__input, .el-checkbox__input { display: inline-block; width: 14px; height: 14px; border: 1px solid; }
+  .is-checked .el-radio__input, .is-checked .el-checkbox__input { background: #409eff; }
+  .el-radio__original, .el-checkbox__original { position: absolute; opacity: 0; width: 0; height: 0; }
+  #confirm-mask { position: fixed; inset: 0; background: #0006; z-index: 100; }
+  [role='dialog'] { margin: 100px auto; max-width: 360px; background: white; padding: 16px; }
+</style>
+<main>
+  <h1>本地答题流程验收</h1>
+  <p id="progress" role="status"></p>
+  <div id="question-scroll" aria-label="试题区" tabindex="0"></div>
+  <button id="submit" type="button">提交试卷</button>
+  <div id="confirm-mask" hidden>
+    <section role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">确认提交</h2>
+      <button id="cancel" type="button">取消</button>
+      <button id="confirm" type="button">确定</button>
+    </section>
+  </div>
+  <section id="result" hidden><h2>交卷成功</h2><p id="submitted-count"></p></section>
+</main>
+<script>
+  const scroller = document.querySelector('#question-scroll');
+  const progress = document.querySelector('#progress');
+  const submit = document.querySelector('#submit');
+  const mask = document.querySelector('#confirm-mask');
+  const result = document.querySelector('#result');
+
+  for (let number = 1; number <= 20; number++) {
+    const multiple = number === 9 || number === 10;
+    const type = multiple ? 'checkbox' : 'radio';
+    const labels = number > 10 ? ['A. 正确', 'B. 错误'] : ['A. 甲', 'B. 乙', 'C. 丙'];
+    const options = labels.map((label, index) => {
+      const value = 'ABC'[index];
+      const checked = number === 9 && (value === 'A' || value === 'B');
+      return `<div>
+        <label role="${type}" aria-checked="${checked}" class="el-${type}${checked ? ' is-checked' : ''}">
+          <span class="el-${type}__input"><input class="el-${type}__original" type="${type}"
+            name="question-${number}" value="${value}" ${checked ? 'checked' : ''}></span>
+          <span class="el-${type}__label">${label}</span>
+        </label>
+      </div>`;
+    }).join('');
+    scroller.insertAdjacentHTML('beforeend', `<div class="question" data-number="${number}">
+      <div class="question-title">${number}、验收题 ${number}</div>
+      <div class="answer"><div role="${multiple ? 'group' : 'radiogroup'}">${options}</div></div>
+    </div>`);
+  }
+
+  const getAnswers = () => [...scroller.querySelectorAll('.question')].map(question =>
+    [...question.querySelectorAll('input:checked')].map(input => input.value));
+
+  const refreshProgress = () => {
+    const answered = getAnswers().filter(options => options.length).length;
+    progress.textContent = `已答 ${answered}/20 题`;
+    submit.disabled = answered !== 20;
+  };
+  scroller.addEventListener('change', event => {
+    for (const input of event.target.closest('.question').querySelectorAll('input')) {
+      const label = input.closest('label');
+      label.setAttribute('aria-checked', input.checked);
+      label.classList.toggle('is-checked', input.checked);
+    }
+    refreshProgress();
+  });
+  refreshProgress();
+
+  submit.onclick = () => { mask.hidden = false; };
+  document.querySelector('#cancel').onclick = () => { mask.hidden = true; };
+  document.querySelector('#confirm').onclick = () => {
+    window.submittedAnswers = getAnswers();
+    mask.hidden = true;
+    scroller.hidden = true;
+    progress.hidden = true;
+    submit.hidden = true;
+    document.querySelector('#submitted-count').textContent = '收到 20 道题的选项';
+    result.hidden = false;
+    history.replaceState(null, '', '#submitted');
+  };
+</script>
+</html>

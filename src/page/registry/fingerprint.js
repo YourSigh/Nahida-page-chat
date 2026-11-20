@@ -46,14 +46,13 @@ const stableHash = (value) => {
 export const questionKeyFor = (candidate) => {
   const explicit = normalizeText(candidate?.questionKey);
   if (explicit) return explicit;
+  const questionId = normalizeText(candidate?.questionId);
   const stem = normalizeText(candidate?.questionText);
   const optionTexts = Array.isArray(candidate?.questionOptionTexts)
     ? candidate.questionOptionTexts.map((text) => normalizeText(text)).filter(Boolean).sort().join("|")
     : "";
-  const semanticQuestion = [stem, optionTexts].filter(Boolean).join("\u001f");
+  const semanticQuestion = [questionId, stem, optionTexts].filter(Boolean).join("\u001f");
   if (semanticQuestion) return `question_${stableHash(semanticQuestion)}`;
-  const questionId = normalizeText(candidate?.questionId);
-  if (questionId) return `question_${stableHash(questionId)}`;
   const group = normalizeText(candidate?.group);
   return group ? `question_${stableHash(group)}` : "";
 };

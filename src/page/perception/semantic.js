@@ -242,43 +242,77 @@ export const optionKeyFor = (element, text = "") => {
   const inputValue = String(element?.value || "").trim();
   if (/^[A-Za-z]$/.test(inputValue)) return inputValue.toUpperCase();
 
-  const match = String(text || rawNameFor(element) || "").match(/^\s*[（(]?\s*([A-Za-z])\s*[)）.、:：\-]\s*/);
+  const match = String(text || rawNameFor(element) || "").normalize("NFKC").match(/^\s*\(?\s*([A-Za-z])\s*[).、:\-]\s*/);
   return match ? match[1].toUpperCase() : "";
 };
 
-const questionContainerFor = (element) => closestComposed(
-  element,
-  "[data-question-id], [data-question], [data-questionid], fieldset, [role='radiogroup'], [role='group']"
-);
+export const checkableKinds = new Set(["radio", "checkbox", "switch"]);
+const choiceSelector = "input[type='radio'], input[type='checkbox'], [role='radio'], [role='checkbox'], [role='switch']";
+const choiceClassSelector = "[class*='radio'], [class*='checkbox'], [class*='switch'], [class*='toggle']";
+const questionSelector = "[data-question-id], [data-question], [data-questionid]";
+const groupSelector = `${questionSelector}, fieldset, [role='radiogroup'], [role='group']`;
 
-export const questionContextFor = (element, stateElement) => {
+const questionContainerFor = (element) => closestComposed(element, groupSelector);
+
+const textOf = (node) => String(node?.innerText || node?.textContent || "").trim();
+
+const precedingGroupTitle = (container) => {
+  let group = container;
+  for (let depth = 0; group && depth < 3; depth += 1) {
+    const parent = composedParent(group);
+    if (!parent || ["body", "html", "form"].includes(tagName(parent))) break;
+    const previous = group.previousElementSibling;
+    if (previous) {
+      const interactive = `${choiceSelector}, ${choiceClassSelector}, input, textarea, select, button, a[href]`;
+      if (previous.matches?.(interactive) || previous.querySelector?.(interactive)) return "";
+      const text = textOf(previous);
+      const outlined = previous.matches?.("legend, h1, h2, h3, h4, h5, h6, [role='heading'], [data-question-stem]");
+      // A plain sibling can be the caption for a wrapped question. A visible
+      // sequence prefix gives that association without relying on site classes.
+      return outlined || /^\d+\s*[.．、)）:：]/.test(text) ? text : "";
+    }
+    group = parent;
+  }
+  return "";
+};
+
+export const questionContextFor = (element, stateElement, cache) => {
   const container = questionContainerFor(element) || questionContainerFor(stateElement);
-  if (!container) return { id: "", stem: "", type: "", optionTexts: [] };
+  if (!container) return { container: null, id: "", stem: "", type: "", optionTexts: [] };
+  if (cache?.has(container)) return cache.get(container);
 
-  const id = ["data-question-id", "data-question", "data-questionid", "id"]
-    .map((name) => String(container.getAttribute?.(name) || (name === "id" ? container.id : "")).trim())
-    .find(Boolean) || "";
+  const question = closestComposed(container, questionSelector) || container;
+  const id = ["data-question-id", "data-question", "data-questionid"].map((name) => question.getAttribute?.(name)).find(Boolean) || container.id || "";
   let stem = String(container.getAttribute?.("data-question-stem") || "").trim();
   if (!stem) {
     try {
-      const stemNode = container.querySelector("[data-question-stem], legend, h1, h2, h3, h4, h5, h6");
-      stem = String(stemNode?.innerText || stemNode?.textContent || "").trim();
+      const stemNode = question.querySelector("[data-question-stem], legend, h1, h2, h3, h4, h5, h6, [role='heading']");
+      stem = textOf(stemNode);
     } catch {}
   }
-  if (!stem && roleFor(container) === "radiogroup") stem = labelledByText(container);
+  if (!stem) stem = labelledByText(container) || String(container.getAttribute?.("aria-label") || "").trim() || precedingGroupTitle(container);
 
   let type = "";
-  let controls = [];
+  const controls = new Map();
   try {
-    controls = Array.from(container.querySelectorAll("input[type='radio'], input[type='checkbox'], [role='radio'], [role='checkbox'], [role='switch'], [class*='radio'], [class*='checkbox'], [class*='switch'], [class*='toggle']"));
-    if (controls.some((node) => inputTypeFor(node) === "checkbox" || ["checkbox", "switch"].includes(roleFor(node)) || ["checkbox", "switch"].includes(classControlKind(node)))) type = "multiple";
-    else if (controls.some((node) => inputTypeFor(node) === "radio" || roleFor(node) === "radio" || classControlKind(node) === "radio")) type = "single";
+    const nativeAndAria = Array.from(container.querySelectorAll(choiceSelector));
+    const candidates = nativeAndAria.length ? nativeAndAria : container.querySelectorAll(choiceClassSelector);
+    for (const node of candidates) {
+      const stateElement = stateElementFor(node);
+      const kind = kindFor(node, stateElement);
+      if (!checkableKinds.has(kind)) continue;
+      const state = stateElement || node;
+      const name = accessibleNameFor(node, state);
+      if (name && !controls.has(state)) controls.set(state, clipText(name, 220));
+      if (kind === "radio") type ||= "single";
+      else type = "multiple";
+    }
   } catch {}
-  const optionTexts = controls
-    .map((node) => clipText(accessibleNameFor(node) || node.innerText || node.textContent || "", 220))
-    .filter(Boolean)
-    .slice(0, 24);
-  return { id: clipText(id, 160), stem: clipText(stem, 500), type, optionTexts };
+  const sequence = stem.match(/^\s*(\d+)\s*[.．、)）:：]/)?.[1];
+  const optionTexts = Array.from(controls.values()).slice(0, 24);
+  const context = { container, id: clipText(id || (sequence && `q${sequence}`), 160), stem: clipText(stem, 500), type, optionTexts };
+  cache?.set(container, context);
+  return context;
 };
 
 export const groupFor = (element, stateElement) => {

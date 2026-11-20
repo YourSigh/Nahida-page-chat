@@ -8,7 +8,8 @@ export const PAGE_MUTATION_TOOLS = new Set([
   "type",
   "select_option",
   "press_key",
-  "webmcp_call"
+  "webmcp_call",
+  "apply_choice_groups"
 ]);
 
 export const isPageMutationTool = (name) => PAGE_MUTATION_TOOLS.has(String(name || ""));
@@ -90,9 +91,7 @@ export const estimateExecutionPlan = (messages, { observedItems = 0, estimatedRe
   const items = Math.max(1, explicitItems, Number(observedItems) || 0, Number(estimatedRemainingItems) || 0);
   const longTask = explicitItems > 1 || /批量|全部|所有|逐个|逐条|每一个|长任务/iu.test(text);
 
-  // The current public protocol intentionally remains one generic tool call at
-  // a time.  Keep batchSize as a plan field so a future safe batch tool can
-  // lower model rounds without changing the budget manager.
+  // Budget for the per-control fallback even when a batch tool is available.
   const batchSize = 1;
   const discoveryCalls = longTask ? Math.max(2, Math.min(36, Math.ceil(items / 10))) : 2;
   const expectedWrites = items;
@@ -177,29 +176,53 @@ const numericUsage = (usage, startedAt) => {
   return base;
 };
 
-const progressSignature = (progress) => JSON.stringify({
-  verifiedItems: Math.max(0, Number(progress?.verifiedItems) || 0),
-  completedItems: Math.max(0, Number(progress?.completedItems) || 0),
-  currentPage: progress?.currentPage == null ? null : String(progress.currentPage),
-  pageFingerprint: String(progress?.pageFingerprint || ""),
-  unresolvedErrors: Math.max(0, Number(progress?.unresolvedErrors) || 0)
-});
-
 const completionKeyFor = (result) => {
   const target = result?.target || {};
   const questionId = String(target.questionKey || target.questionId || "").trim();
   const optionKey = String(target.optionKey || "").trim();
   if (questionId && optionKey) return `${questionId}:${optionKey}`;
-  return String(target.id || result?.targetId || "").trim();
+  return String(target.logicalKey || target.id || result?.targetId || "").trim();
 };
 
 const questionIdFor = (result) => {
   const target = result?.target || {};
-  return String(target.questionId || target.questionKey || target.id || result?.targetId || "").trim();
+  return String(target.questionId || target.questionKey || target.logicalKey || target.id || result?.targetId || "").trim();
 };
 
-export const progressFromToolResult = (result, previous = {}) => {
-  const action = String(result?.action || "");
+const discoveredTargetKey = (target) => {
+  if (target.logicalKey) return target.logicalKey;
+  if (target.questionKey && target.optionKey) return JSON.stringify([target.questionKey, target.optionKey]);
+  return target.name || target.text ? JSON.stringify([target.kind, target.role, target.name, target.text]) : "";
+};
+
+const discoveryKeysFor = (result, action, url) => {
+  if (result?.error || result?.ok === false) return [];
+  if (action === "scroll" && result.verified === true && result.after) {
+    return [JSON.stringify([url, "scroll", completionKeyFor(result), result.after.x, result.after.y])];
+  }
+  if (["get_page_state", "list_targets", "list_choice_groups"].includes(action)) {
+    const questions = (Array.isArray(result.questions) ? result.questions : [])
+      .map(question => question.questionKey || question.questionId).filter(Boolean);
+    const targets = (Array.isArray(result.targets) ? result.targets : []).map(discoveredTargetKey).filter(Boolean);
+    const questionSource = action === "list_choice_groups" ? "choice-group" : "question";
+    return [
+      ...questions.map(key => JSON.stringify([url, questionSource, key])),
+      ...targets.map(key => JSON.stringify([url, "target", key])),
+      ...(result.text ? [JSON.stringify([url, "text", String(result.text).slice(0, 500)])] : [])
+    ];
+  }
+  if (action === "get_target_state" && result.target) {
+    const key = discoveredTargetKey(result.target);
+    return key ? [JSON.stringify([url, "target-state", key])] : [];
+  }
+  if (["read_page", "get_visible_text"].includes(action) && result.text) {
+    return [JSON.stringify([url, "text", String(result.text).slice(0, 500)])];
+  }
+  return [];
+};
+
+export const progressFromToolResult = (result = {}, previous = {}, toolName) => {
+  const action = String(result?.action || toolName || "");
   const mutation = PAGE_MUTATION_TOOLS.has(action);
   const alreadySatisfied = ["already_checked", "already_unchecked"].includes(String(result?.status || ""));
   const verifiedTaskItem = mutation && result?.verified === true && (result?.actionExecuted === true || alreadySatisfied);
@@ -217,21 +240,30 @@ export const progressFromToolResult = (result, previous = {}) => {
       : null;
   const fullQuestionMatch = selectedOptions && expectedOptions &&
     JSON.stringify(selectedOptions) === JSON.stringify(expectedOptions);
+  const radioSelected = target.questionType === "single" &&
+    target.checked !== false && result.status !== "already_unchecked";
   const questionVerified = Boolean(result?.questionVerified === true || fullQuestionMatch ||
-    (verifiedTaskItem && (!target.questionId && !target.questionKey || target.questionType === "single")));
-  const scrollOrPageChange = result?.action === "scroll" && result?.verified === true;
-  const resultUrl = result?.url || "";
-  const resultScroll = result?.scroll || result?.after || result?.evidence?.after || {};
+    (verifiedTaskItem && (!target.questionId && !target.questionKey || radioSelected)));
+  const resultUrl = result?.url || result?.state?.url || result?.evidence?.after?.url || previous.url || "";
   const priorVerified = Math.max(0, Number(previous?.verifiedItems) || 0);
   const priorCompleted = Math.max(0, Number(previous?.completedItems) || 0);
   const completedItemKeys = new Set(Array.isArray(previous?.completedItemKeys) ? previous.completedItemKeys.map((key) => String(key)) : []);
   const completedQuestionIds = new Set(Array.isArray(previous?.completedQuestionIds) ? previous.completedQuestionIds.map((key) => String(key)) : []);
+  const verifiedChoiceGroupKeys = new Set(Array.isArray(previous.verifiedChoiceGroupKeys) ? previous.verifiedChoiceGroupKeys : []);
   const completionKey = verifiedTaskItem ? completionKeyFor(result) : "";
   const isNewCompletedItem = Boolean(completionKey && !completedItemKeys.has(completionKey));
   if (isNewCompletedItem) completedItemKeys.add(completionKey);
   const questionId = questionVerified ? questionIdFor(result) : "";
   const isNewCompletedQuestion = Boolean(questionId && !completedQuestionIds.has(questionId));
   if (isNewCompletedQuestion) completedQuestionIds.add(questionId);
+  const previousVerifiedGroupCount = verifiedChoiceGroupKeys.size;
+  if (action === "apply_choice_groups" && Array.isArray(result.groups)) {
+    for (const group of result.groups) {
+      if (group?.verified !== true || !group.questionKey) continue;
+      verifiedChoiceGroupKeys.add(group.questionKey);
+      completedQuestionIds.add(group.questionKey);
+    }
+  }
   const next = {
     // Count observed operation outcomes, never inferred task completion.
     verifiedActionCalls: Math.max(0, Number(previous?.verifiedActionCalls) || 0) + (actualMutation && result?.verified === true ? 1 : 0),
@@ -240,20 +272,22 @@ export const progressFromToolResult = (result, previous = {}) => {
     completedItems: Math.max(priorCompleted, completedQuestionIds.size),
     completedItemKeys: Array.from(completedItemKeys),
     completedQuestionIds: Array.from(completedQuestionIds),
+    verifiedChoiceGroupKeys: Array.from(verifiedChoiceGroupKeys),
     questionVerified,
     actualMutation,
     currentPage: result?.page ?? previous?.currentPage ?? null,
-    pageFingerprint: resultUrl || resultScroll?.x != null || resultScroll?.y != null || result?.page != null
-      ? [resultUrl, resultScroll?.x ?? "", resultScroll?.y ?? "", result?.page ?? ""].join("|")
-      : String(previous?.pageFingerprint || ""),
+    url: resultUrl,
     unresolvedErrors: result?.error ? Math.max(1, Number(previous?.unresolvedErrors) || 0) : Math.max(0, Number(previous?.unresolvedErrors) || 0)
   };
-  const changed = isNewCompletedQuestion || actualMutation || scrollOrPageChange ||
-    (String(next.currentPage ?? "") !== String(previous.currentPage ?? "")) ||
-    (String(next.pageFingerprint || "") !== String(previous.pageFingerprint || "")) ||
-    ((Number(next.unresolvedErrors) || 0) < (Number(previous.unresolvedErrors) || 0));
+  const changed = isNewCompletedItem || isNewCompletedQuestion ||
+    verifiedChoiceGroupKeys.size > previousVerifiedGroupCount ||
+    (actualMutation && result.verified === true && !completionKey && action !== "apply_choice_groups");
   return {
     ...next,
+    discoveryKeys: [
+      ...(resultUrl && result.verified === true ? [JSON.stringify([resultUrl, "page"])] : []),
+      ...discoveryKeysFor(result, action, resultUrl)
+    ],
     issue: String(result?.status || "").startsWith("target_")
       ? (result.status === "target_rebind_failed" ? "target_rebind_failed" : "target_stale")
       : undefined,
@@ -267,13 +301,14 @@ export class ExecutionBudgetManager {
     this.budget = createExecutionBudget(budget || {});
     this.usage = numericUsage(usage, this.now());
     this.progress = progress || null;
-    this.lastProgressSignature = this.progress ? progressSignature(this.progress) : "";
+    this.discovered = new Set();
     this.lastRoundProgress = false;
     this.tranche = Math.max(1, Number(tranche) || 1);
     this.reserveUnlocked = false;
     this.pauseReason = "";
     this.targetAttempts = new Map();
     this.lastIssue = "";
+    this.recoveryUsed = false;
   }
 
   consumeAgentRound() {
@@ -299,47 +334,34 @@ export class ExecutionBudgetManager {
   }
 
   recordProgress(nextProgress) {
-    const next = nextProgress || {};
-    const signature = progressSignature(next);
-    const previous = this.progress || {};
-    const verifiedIncreased = (Number(next.verifiedItems) || 0) > (Number(previous.verifiedItems) || 0);
-    const completedIncreased = (Number(next.completedItems) || 0) > (Number(previous.completedItems) || 0);
-    const pageChanged = String(next.currentPage ?? "") !== String(previous.currentPage ?? "") ||
-      String(next.pageFingerprint || "") !== String(previous.pageFingerprint || "");
-    const errorsResolved = (Number(next.unresolvedErrors) || 0) < (Number(previous.unresolvedErrors) || 0);
-    // The first observation is a baseline, not progress by itself.  In
-    // particular, a failed click must not reset the no-progress watchdog.
-    const observedMutation = next.actualMutation === true;
-    const changed = verifiedIncreased || completedIncreased || pageChanged || errorsResolved || observedMutation || next.changed === true;
+    const { discoveryKeys = [], ...next } = nextProgress || {};
+    const priorDiscoveryCount = this.discovered.size;
+    for (const key of discoveryKeys) this.discovered.add(key);
+    const changed = this.discovered.size > priorDiscoveryCount || next.changed === true;
     this.progress = next;
-    this.lastProgressSignature = signature;
     this.lastIssue = String(next.issue || "");
     if (changed) this.usage.lastProgressAt = this.now();
     return changed;
   }
 
   finishAgentRound({ progressChanged = false } = {}) {
-    if (this.lastIssue === "target_rebind_failed") this.pauseReason = "target_rebind_failed";
-    if (this.lastIssue === "target_stale" || this.lastIssue === "target_rebind_failed") {
-      // A stale handle is a synchronization issue, not evidence that the
-      // page made no progress. The recovery result decides whether to pause.
-      this.lastRoundProgress = false;
-      return this.snapshot();
-    }
     this.lastRoundProgress = Boolean(progressChanged);
-    if (progressChanged) this.usage.noProgressRounds = 0;
-    else this.usage.noProgressRounds += 1;
+    if (progressChanged) {
+      this.usage.noProgressRounds = 0;
+      this.recoveryUsed = false;
+    } else if (this.lastIssue && !this.recoveryUsed) {
+      // Give the model a round to refresh after a stale handle.
+      this.recoveryUsed = true;
+    } else {
+      this.usage.noProgressRounds += 1;
+    }
     return this.snapshot();
   }
 
   observePageResult(result) {
     const observedPages = Math.max(0, Number(result?.pageCount) || 0);
     const hasQuestionSignal = result?.questionCount != null || Array.isArray(result?.questions) || result?.totalQuestionCount != null;
-    const observedQuestionCount = result?.questionCount != null
-      ? Number(result.questionCount)
-      : Array.isArray(result?.questions)
-        ? result.questions.length
-        : Number(result?.totalQuestionCount || 0);
+    const observedQuestionCount = Number(result?.totalQuestionCount ?? result?.questionCount ?? result?.questions?.length ?? 0);
     const observedItems = Math.max(0, hasQuestionSignal && Number.isFinite(observedQuestionCount)
       ? observedQuestionCount
       : Number(result?.totalItems || result?.progress?.totalItems) || 0);
@@ -368,6 +390,7 @@ export class ExecutionBudgetManager {
     for (const key of ["softAgentRounds", "softToolExecutions", "softPageMutations"]) {
       this.budget[key] = clamp(Math.max(this.budget[key], nextBudget[key]), 1, this.budget[key.replace("soft", "max")]);
     }
+    this.budget.maxWallTimeMs = Math.max(this.budget.maxWallTimeMs, nextBudget.maxWallTimeMs);
     this.budget.plan = nextBudget.plan;
     return true;
   }
@@ -397,16 +420,17 @@ export class ExecutionBudgetManager {
     return true;
   }
 
-  shouldPause() {
+  shouldPause({ withinRound = false } = {}) {
     if (this.pauseReason) return this.pauseReason;
     const elapsed = Math.max(0, this.now() - this.usage.startedAt);
     const lifetimeElapsed = Math.max(0, this.now() - this.usage.lifetimeStartedAt);
     if (elapsed >= this.budget.maxWallTimeMs || lifetimeElapsed >= ABSOLUTE_EXECUTION_CAPS.maxLifetimeWallTimeMs) return "wall_time_limit";
-    if (this.usage.agentRounds >= this.budget.maxAgentRounds) return "agent_round_limit";
+    if (!withinRound && this.usage.agentRounds >= this.budget.maxAgentRounds) return "agent_round_limit";
     if (this.usage.toolExecutions >= this.budget.maxToolExecutions) return "tool_execution_limit";
     if (this.usage.pageMutations >= this.budget.maxPageMutations) return "page_mutation_limit";
-    if (this.usage.noProgressRounds >= this.budget.maxNoProgressRounds) return "no_progress";
-    if (this.softLimitReached() && !this.healthyProgress()) return "soft_limit_without_progress";
+    if (this.usage.noProgressRounds >= this.budget.maxNoProgressRounds) {
+      return this.lastIssue === "target_rebind_failed" ? this.lastIssue : "no_progress";
+    }
     return "";
   }
 
@@ -414,7 +438,7 @@ export class ExecutionBudgetManager {
     return !this.shouldPause();
   }
 
-  canExecuteTool({ isMutation = false, targetId } = {}) {
+  canExecuteTool({ isMutation = false, targetId, withinRound = false } = {}) {
     if (isMutation && targetId) {
       const attempts = this.targetAttempts.get(String(targetId)) || 0;
       if (attempts >= this.budget.maxRetriesPerTarget + 1) {
@@ -422,7 +446,7 @@ export class ExecutionBudgetManager {
         return false;
       }
     }
-    if (this.shouldPause()) return false;
+    if (this.shouldPause({ withinRound })) return false;
     if (this.usage.toolExecutions + 1 > this.budget.maxToolExecutions) return false;
     if (isMutation && this.usage.pageMutations + 1 > this.budget.maxPageMutations) return false;
     return true;

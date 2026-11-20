@@ -1264,7 +1264,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
     }
   };
 
-  const PAGE_ACTION_TOOLS = new Set(["click", "set_checked", "check", "type", "select_option", "press_key", "scroll"]);
+  const PAGE_ACTION_TOOLS = new Set(["click", "set_checked", "check", "apply_choice_groups", "type", "select_option", "press_key", "scroll"]);
 
   const targetLabel = (targetId) => {
     if (!targetId) return "当前页面";
@@ -1274,6 +1274,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
 
   const actionSummary = (name, args = {}) => {
     if (name === "webmcp_call") return "调用网站 WebMCP 工具";
+    if (name === "apply_choice_groups") return `填写 ${Array.isArray(args.selections) ? args.selections.length : 0} 个选项组`;
     if (name === "click") return `点击 ${targetLabel(args.targetId)}`;
     if (name === "set_checked" || name === "check") return `${args.checked === false ? "取消选中" : "选中"} ${targetLabel(args.targetId)}`;
     if (name === "type") {
@@ -1302,6 +1303,11 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
       },
       done(result) {
         item.classList.toggle("error", Boolean(result?.error));
+        if (name === "apply_choice_groups" && Array.isArray(result?.groups)) {
+          const verified = result.groups.filter((group) => group.verified).length;
+          item.textContent = `已核验 ${verified}/${result.groups.length} 个选项组${result.error ? `。${result.error}` : ""}`;
+          return;
+        }
         item.textContent = result?.error
           ? `${result?.actionExecuted ? "待确认" : "未完成"}：${result.error}`
           : result?.status === "already_checked"
@@ -1352,6 +1358,10 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
         });
       }
       if (isCheckedAction) return pageController.setChecked({ ...args, checked: name === "check" ? true : args.checked }, signal);
+      if (name === "apply_choice_groups") {
+        return pageController.applyChoiceGroups(args, () => pureMode === false && globalPageActionEnabled &&
+          actionContextVersion === chatContextVersion && !signal.aborted, signal);
+      }
       if (name === "type") return pageController.type(args);
       if (name === "select_option") return pageController.selectOption(args);
       if (name === "press_key") return pageController.pressKey(args);
@@ -1404,6 +1414,7 @@ const requestStickerDecision = async ({ userText, assistantText }) => {
     if (name === "webmcp_list") return webMcp.list(args);
     if (name === "get_page_state") return pageController.getPageState(args);
     if (name === "list_targets") return pageController.listTargets(args);
+    if (name === "list_choice_groups") return pageController.listChoiceGroups(args);
     if (name === "get_target_state") return pageController.getTargetState(args);
     if (name === "read_page") return tool_read_page(args);
     if (name === "get_visible_text") return tool_get_visible_text(args);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canRebindFingerprint, fingerprintScore } from "../src/page/registry/fingerprint.js";
-import { checkedStateFor } from "../src/page/perception/semantic.js";
+import { canRebindFingerprint, fingerprintScore, questionKeyFor } from "../src/page/registry/fingerprint.js";
+import { checkedStateFor, questionContextFor } from "../src/page/perception/semantic.js";
 import { TargetRegistry } from "../src/page/registry/targetRegistry.js";
 
 const radioFingerprint = (overrides = {}) => ({
@@ -122,4 +122,32 @@ test("returns a distinct stale result when no safe logical rebind exists", () =>
   const result = registry.resolve(oldId);
   assert.equal(result.status, "target_stale");
   assert.equal(result.error.includes("无"), true);
+});
+
+test("a connected choice recycled for another question invalidates its old target", () => {
+  let questionId = "q1";
+  const group = {
+    getAttribute: (name) => name === "data-question-id" ? questionId : null,
+    matches: (selector) => selector.includes("[data-question-id]"),
+    querySelector: () => ({ innerText: "Identical stem" }),
+    querySelectorAll: () => [node]
+  };
+  const node = {
+    isConnected: true, parentElement: group, tagName: "INPUT", type: "radio", name: "choice", value: "A",
+    getAttribute: (name) => name === "aria-label" ? "A. Example" : null
+  };
+  const discover = () => {
+    const question = questionContextFor(node, node);
+    const candidate = {
+      clickElement: node, stateElement: node, kind: "radio", optionKey: "A", name: "A. Example", text: "",
+      questionContainer: question.container, questionId: question.id, questionText: question.stem, questionOptionTexts: question.optionTexts
+    };
+    return [{ ...candidate, questionKey: questionKeyFor(candidate) }];
+  };
+  const registry = new TargetRegistry({ discover });
+  const [old] = registry.refresh();
+  assert.equal(registry.resolve(old.id).candidate, old.candidate);
+  questionId = "q2";
+  assert.equal(registry.resolve(old.id).status, "target_stale");
+  assert.equal(node.isConnected, true);
 });

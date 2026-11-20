@@ -1,7 +1,25 @@
-import { canRebindFingerprint, fingerprintFor, fingerprintScore, logicalKeyFor } from "./fingerprint.js";
+import { accessibleNameFor, checkableKinds, clip, controlForLabel, groupFor, normalizeText, optionKeyFor, questionContextFor } from "../perception/semantic.js";
+import { canRebindFingerprint, fingerprintFor, fingerprintScore, logicalKeyFor, questionKeyFor } from "./fingerprint.js";
 
-const isCurrentCandidate = (candidate) =>
-  Boolean(candidate?.clickElement?.isConnected) && Boolean(candidate?.stateElement?.isConnected);
+const isCurrentCandidate = (candidate) => {
+  const { clickElement, stateElement, kind, questionContainer } = candidate || {};
+  if (!clickElement?.isConnected || !stateElement?.isConnected) return false;
+  if (!questionContainer || !checkableKinds.has(kind)) return true;
+  if (String(clickElement.tagName || "").toLowerCase() === "label" && controlForLabel(clickElement) !== stateElement) return false;
+
+  // Some keyed and virtualized views reuse the actual option nodes when a
+  // different group is displayed. A connected node alone isn't its identity.
+  const live = questionContextFor(clickElement, stateElement);
+  const questionKey = questionKeyFor({
+    questionId: live.id, questionText: live.stem, questionOptionTexts: live.optionTexts,
+    group: groupFor(clickElement, stateElement)
+  });
+  const name = accessibleNameFor(clickElement, stateElement);
+  const text = clip(clickElement.innerText || clickElement.textContent || stateElement.innerText || stateElement.textContent || "", 220);
+  const optionKey = optionKeyFor(clickElement, text) || optionKeyFor(stateElement, text);
+  return live.container === questionContainer && questionKey === candidate.questionKey &&
+    normalizeText(name) === normalizeText(candidate.name) && normalizeText(text) === normalizeText(candidate.text) && optionKey === candidate.optionKey;
+};
 
 const metadataFor = (id, snapshotVersion, candidate, fingerprint) => ({
   id,
@@ -145,13 +163,17 @@ export class TargetRegistry {
     }
 
     let best = null;
+    let tied = false;
     for (const candidate of candidates) {
       const fingerprint = fingerprintFor(candidate);
       const score = fingerprintScore(metadata.fingerprint, fingerprint);
       if (!canRebindFingerprint(metadata.fingerprint, fingerprint, score)) continue;
-      if (!best || score > best.score) best = { candidate, fingerprint, score };
+      if (!best || score > best.score) {
+        best = { candidate, fingerprint, score };
+        tied = false;
+      } else if (score === best.score) tied = true;
     }
-    if (!best) {
+    if (!best || tied) {
       return staleResult(id, "目标已经被页面重绘且无法安全重新匹配，请刷新页面状态后重试。");
     }
     return this.updateReboundEntry(id, metadata, best);

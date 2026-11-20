@@ -1,8 +1,10 @@
 import {
   accessibleNameFor,
+  checkableKinds,
   checkedStateFor,
   classControlKind,
   clip,
+  closestComposed,
   composedParent,
   controlForLabel,
   groupFor,
@@ -16,6 +18,7 @@ import {
 } from "./semantic.js";
 import { logicalKeyFor, questionKeyFor } from "../registry/fingerprint.js";
 import {
+  activeModal,
   canReceivePointer,
   isDisabled,
   isExtensionElement,
@@ -42,23 +45,24 @@ const isNativeInteractive = (element) => {
   return element?.isContentEditable || element?.getAttribute?.("contenteditable") === "true";
 };
 
-const walkOpenShadowDom = (root, output, seen) => {
+const walkOpenShadowDom = (root, output, seen, extensionHost) => {
   if (!root || output.length >= MAX_SCAN_NODES) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   let element;
   while ((element = walker.nextNode())) {
     if (seen.has(element)) continue;
     seen.add(element);
+    if (isExtensionElement(element, extensionHost)) continue;
     output.push(element);
     if (output.length >= MAX_SCAN_NODES) break;
-    if (element.shadowRoot?.mode === "open") walkOpenShadowDom(element.shadowRoot, output, seen);
+    if (element.shadowRoot?.mode === "open") walkOpenShadowDom(element.shadowRoot, output, seen, extensionHost);
     if (output.length >= MAX_SCAN_NODES) break;
   }
 };
 
-const allElements = () => {
+const allElements = (extensionHost) => {
   const output = [];
-  walkOpenShadowDom(document, output, new Set());
+  walkOpenShadowDom(document, output, new Set(), extensionHost);
   return output;
 };
 
@@ -142,12 +146,19 @@ const isCompositeControlContainer = (element) => {
   }
 };
 
-const candidateFor = (element, extensionHost, { probeCursor = false } = {}) => {
+const isChoiceDecoration = (element, stateElement, kind) => {
+  if (!checkableKinds.has(kind) || element !== stateElement || isNativeInteractive(element) || ACTIONABLE_ROLES.has(roleFor(element)) || element.hasAttribute?.("aria-checked")) return false;
+  const owner = closestComposed(composedParent(element), "label, [role='radio'], [role='checkbox'], [role='switch'], [aria-checked]");
+  return Boolean(owner && checkableKinds.has(kindFor(owner)));
+};
+
+const candidateFor = (element, { extensionHost, modal, probeCursor, questionCache }) => {
   if (!element?.isConnected || isExtensionElement(element, extensionHost)) return null;
   if (isCompositeControlContainer(element)) return null;
 
   const stateElement = stateElementFor(element);
   const kind = kindFor(element, stateElement);
+  if (isChoiceDecoration(element, stateElement, kind)) return null;
   const scrollable = isScrollable(element);
   if (!isCandidateLike({ element, stateElement, kind, probeCursor, scrollable })) return null;
 
@@ -169,7 +180,7 @@ const candidateFor = (element, extensionHost, { probeCursor = false } = {}) => {
   const stateKind = kindFor(clickElement, stateElement);
   const effectiveKind = kind === "custom" && stateKind === "custom" && scrollable ? "scroll-container" : (kind === "custom" ? stateKind : kind);
   const checked = checkedStateFor(clickElement, stateElement, effectiveKind);
-  const question = questionContextFor(clickElement, stateElement);
+  const question = questionContextFor(clickElement, stateElement, questionCache);
   const candidate = {
     element: clickElement,
     clickElement,
@@ -180,6 +191,7 @@ const candidateFor = (element, extensionHost, { probeCursor = false } = {}) => {
     name,
     text,
     optionKey: optionKeyFor(clickElement, text) || optionKeyFor(stateElement, text),
+    questionContainer: question.container,
     questionId: question.id,
     questionText: question.stem,
     questionOptionTexts: question.optionTexts,
@@ -192,7 +204,7 @@ const candidateFor = (element, extensionHost, { probeCursor = false } = {}) => {
     href: String(clickElement.href || clickElement.getAttribute?.("href") || "").slice(0, 500),
     rect,
     inViewport: isInViewport(clickElement),
-    hitTestable: isHitTestable(clickElement, { extensionHost }),
+    hitTestable: isHitTestable(clickElement, { extensionHost, modal }),
     confidence: candidateConfidence({ element, stateElement, kind: effectiveKind, clickElement })
   };
   candidate.questionKey = questionKeyFor(candidate);
@@ -208,11 +220,13 @@ const candidateQuality = (candidate) =>
 
 export const collectSemanticTargets = ({ extensionHost, maxCandidates } = {}) => {
   const byLogicalControl = new Map();
+  const modal = activeModal({ extensionHost });
+  const questionCache = new Map();
   let cursorProbeBudget = 900;
-  for (const element of allElements()) {
+  for (const element of allElements(extensionHost)) {
     const probeCursor = cursorProbeBudget > 0 && isCursorProbeCandidate(element);
     if (probeCursor) cursorProbeBudget -= 1;
-    const candidate = candidateFor(element, extensionHost, { probeCursor });
+    const candidate = candidateFor(element, { extensionHost, modal, probeCursor, questionCache });
     if (!candidate) continue;
     const logicalKey = candidate.stateElement || candidate.clickElement;
     const previous = byLogicalControl.get(logicalKey);

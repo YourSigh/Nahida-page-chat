@@ -1,5 +1,5 @@
-import { inputTypeFor, isSensitive } from "../perception/semantic.js";
-import { canReceivePointer, isDisabled, isVisible, pointerBlockReason } from "../perception/visibility.js";
+import { checkableKinds, composedParent, controlForLabel, inputTypeFor, isSensitive } from "../perception/semantic.js";
+import { activeModal, canReceivePointer, composedContains, isDisabled, isExtensionElement, isInViewport, isScrollable, isVisible, pointerBlockReason } from "../perception/visibility.js";
 import { observeAfterAction, snapshotTargetState } from "../verification/stateSnapshot.js";
 import { verifyActivation, verifySelect, verifyValue } from "../verification/verifyAction.js";
 
@@ -10,7 +10,6 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const actionTarget = (target) => target?.clickElement || target?.element || target?.stateElement;
 const stateTarget = (target) => target?.stateElement || actionTarget(target);
-const checkableKinds = new Set(["radio", "checkbox", "switch"]);
 
 export const checkedActionPlan = ({ kind, current, desired }) => {
   const expectedChecked = Boolean(desired);
@@ -40,16 +39,22 @@ const invalidTarget = (target, action) => {
 
 const revealAndFocus = (element) => {
   try {
-    element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" });
+    element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
     element.focus?.({ preventScroll: true });
   } catch {}
+};
+
+const blockedPointerResult = (element, action, options) => {
+  try { element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" }); } catch {}
+  const error = pointerBlockReason(element, options);
+  return error ? { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error } : null;
 };
 
 const activate = (element, pointerOptions) => {
   if (!element?.isConnected) return false;
   try {
     if (pointerOptions) {
-      element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" });
+      element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
       if (pointerBlockReason(element, pointerOptions)) return false;
     }
     revealAndFocus(element);
@@ -127,11 +132,8 @@ export const clickTarget = async (target, { check = false, signal, canRunQueuedA
   }
 
   const pointerOptions = check ? undefined : { extensionHost };
-  if (pointerOptions) {
-    try { actionTarget(target).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" }); } catch {}
-    const blocked = pointerBlockReason(actionTarget(target), pointerOptions);
-    if (blocked) return { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error: blocked };
-  }
+  const blocked = pointerOptions && blockedPointerResult(actionTarget(target), action, pointerOptions);
+  if (blocked) return blocked;
   if (!check && canNavigate(target)) return queuedNavigationResult(target, action, canRunQueuedAction, signal, pointerOptions);
   const primary = actionTarget(target);
   if (!activate(primary, pointerOptions)) return { action, verified: false, actionExecuted: false, error: "目标不可点击或已被遮挡，未派发点击事件。" };
@@ -157,7 +159,7 @@ export const clickTarget = async (target, { check = false, signal, canRunQueuedA
   };
 };
 
-export const setCheckedTarget = async (target, { checked = true, signal } = {}) => {
+export const setCheckedTarget = async (target, { checked = true, signal, extensionHost } = {}) => {
   const action = "set_checked";
   const invalid = invalidTarget(target, action);
   if (invalid) return invalid;
@@ -180,13 +182,18 @@ export const setCheckedTarget = async (target, { checked = true, signal } = {}) 
   }
 
   const primary = actionTarget(target);
-  if (!activate(primary)) return { action, error: "无法向目标派发设置状态事件。" };
+  const pointerOptions = { extensionHost };
+  const blocked = blockedPointerResult(primary, action, pointerOptions);
+  if (blocked) return blocked;
+  if (!activate(primary, pointerOptions)) return { action, verified: false, actionExecuted: false, error: "无法向目标派发设置状态事件。" };
   let observation = await observeAfterAction(target, before, { timeout: 520 });
+  const delegatesToNative = String(primary.tagName || "").toLowerCase() === "label" && controlForLabel(primary) === target.stateElement;
   const needsFallback = target.stateElement &&
     target.stateElement !== primary &&
+    !delegatesToNative &&
     observation.after.checked !== expectedChecked &&
     before.checked === observation.after.checked;
-  if (needsFallback && !signal?.aborted && activate(target.stateElement)) {
+  if (needsFallback && !signal?.aborted && !pointerBlockReason(primary, pointerOptions) && activate(target.stateElement)) {
     const followUp = await observeAfterAction(target, before, { timeout: 360 });
     observation = combineObservation(observation, followUp);
   }
@@ -332,7 +339,55 @@ export const pressKeyOnTarget = async (target, { key } = {}) => {
   }
 };
 
-export const scrollTarget = async ({ target, direction = "down", amount = 600 } = {}) => {
+const scrollPosition = (node) => node === window
+  ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) }
+  : { x: Math.round(node.scrollLeft), y: Math.round(node.scrollTop) };
+
+const scrollInDirection = async (node, direction, distance) => {
+  const before = scrollPosition(node);
+  if (direction === "top") node.scrollTo({ top: 0, behavior: "instant" });
+  else if (direction === "bottom") node.scrollTo({ top: node === window ? document.documentElement.scrollHeight : node.scrollHeight, behavior: "instant" });
+  else {
+    const sign = direction === "up" || direction === "left" ? -1 : 1;
+    node.scrollBy({
+      left: direction === "left" || direction === "right" ? sign * distance : 0,
+      top: direction === "up" || direction === "down" ? sign * distance : 0,
+      behavior: "instant"
+    });
+  }
+  await delay(80);
+  const after = scrollPosition(node);
+  return { before, after, moved: before.x !== after.x || before.y !== after.y };
+};
+
+const canScrollInDirection = (node, direction) => {
+  if (!isScrollable(node) || !isVisible(node) || !isInViewport(node)) return false;
+  const style = window.getComputedStyle(node);
+  const horizontal = direction === "left" || direction === "right";
+  if (!["auto", "scroll", "overlay"].includes(horizontal ? style.overflowX : style.overflowY)) return false;
+  if (!horizontal) return ["top", "up"].includes(direction)
+    ? node.scrollTop > 0
+    : node.scrollHeight - node.clientHeight - node.scrollTop > 1;
+  const range = node.scrollWidth - node.clientWidth;
+  const rtl = style.direction === "rtl";
+  return direction === "left"
+    ? node.scrollLeft > (rtl ? -range + 1 : 0)
+    : node.scrollLeft < (rtl ? 0 : range - 1);
+};
+
+const scrollContainerFor = ({ direction, modal, extensionHost }) => {
+  const eligible = (node) => node && !isExtensionElement(node, extensionHost) && (!modal || composedContains(modal, node)) && canScrollInDirection(node, direction);
+  for (let node = document.activeElement, depth = 0; node && depth < 40; node = composedParent(node), depth += 1) {
+    if (eligible(node)) return { node };
+  }
+  const scope = modal || document;
+  const matches = (modal ? [modal] : []).concat(Array.from(scope.querySelectorAll(
+    "div, section, main, article, aside, nav, ul, ol, pre, table, td, th, dialog"
+  ))).filter(eligible);
+  return { node: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1 };
+};
+
+export const scrollTarget = async ({ target, direction = "down", amount = 600, extensionHost } = {}) => {
   const action = "scroll";
   const dir = String(direction || "down").toLowerCase();
   if (!["up", "down", "left", "right", "top", "bottom"].includes(dir)) {
@@ -340,29 +395,31 @@ export const scrollTarget = async ({ target, direction = "down", amount = 600 } 
   }
   const distance = Math.min(10_000, Math.max(1, Math.abs(Number(amount) || 600)));
   const element = target ? actionTarget(target) : null;
-  const scrollNode = element || window;
-  const before = scrollNode === window
-    ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) }
-    : { x: Math.round(scrollNode.scrollLeft), y: Math.round(scrollNode.scrollTop) };
   try {
-    if (dir === "top") scrollNode.scrollTo({ top: 0, behavior: "auto" });
-    else if (dir === "bottom") scrollNode.scrollTo({ top: scrollNode === window ? document.documentElement.scrollHeight : scrollNode.scrollHeight, behavior: "auto" });
-    else {
-      const sign = dir === "up" || dir === "left" ? -1 : 1;
-      scrollNode.scrollBy({
-        left: dir === "left" || dir === "right" ? sign * distance : 0,
-        top: dir === "up" || dir === "down" ? sign * distance : 0,
-        behavior: "auto"
-      });
+    const modal = activeModal({ extensionHost });
+    if (element && modal && !composedContains(modal, element)) {
+      return { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error: "页面有模态对话框，请选择对话框内的滚动容器。" };
     }
-    await delay(80);
-    const after = scrollNode === window
-      ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) }
-      : { x: Math.round(scrollNode.scrollLeft), y: Math.round(scrollNode.scrollTop) };
-    const moved = before.x !== after.x || before.y !== after.y;
+    const stationary = scrollPosition(element || window);
+    let result = modal && !element ? { before: stationary, after: stationary, moved: false }
+      : await scrollInDirection(element || window, dir, distance);
+    let scope = element ? "container" : "window";
+    let ambiguous = false;
+    if (!result.moved && !element) {
+      const fallback = scrollContainerFor({ direction: dir, modal, extensionHost });
+      ambiguous = fallback.ambiguous;
+      if (fallback.node) {
+        result = await scrollInDirection(fallback.node, dir, distance);
+        scope = "container";
+      }
+    }
+    const { before, after, moved } = result;
+    const summary = { action, direction: dir, amount: distance, scope, before, after };
     return moved
-      ? { ok: true, action, status: "verified", verified: true, direction: dir, amount: distance, before, after }
-      : { ok: false, action, status: "unverified", verified: false, direction: dir, amount: distance, before, after, error: "滚动位置没有变化，可能已经到达边界或目标不是可滚动容器。" };
+      ? { ...summary, ok: true, status: "verified", verified: true }
+      : { ...summary, ok: false, status: "unverified", verified: false, error: ambiguous
+        ? "检测到多个可滚动容器。请先找到所需的滚动容器，再传入 targetId。"
+        : "滚动位置没有变化，可能已经到达边界或目标不是可滚动容器。" };
   } catch (error) {
     return { action, error: `滚动失败: ${String(error?.message || error)}` };
   }

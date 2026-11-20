@@ -66,6 +66,7 @@
     if (!tools) return { visible: false, text: "" };
     const verified = count(snapshot.progress?.verifiedActionCalls);
     const unverified2 = count(snapshot.progress?.unverifiedActionCalls);
+    const verifiedGroups = snapshot.progress?.verifiedChoiceGroupKeys?.length || 0;
     const paused = snapshot.status === "paused" || outcome?.status === "incomplete";
     const interrupted = ["disconnect", "disconnected", "stopped", "timeout", "error"].includes(outcome?.type);
     const ended = outcome?.type === "done";
@@ -73,7 +74,7 @@
     return {
       visible: true,
       paused,
-      text: `${state} \xB7 \u5DE5\u5177\u8C03\u7528 ${tools} \u6B21 \xB7 \u5DF2\u6838\u9A8C\u64CD\u4F5C ${verified} \u6B21${unverified2 ? ` \xB7 \u5DF2\u6267\u884C\u4F46\u672A\u6838\u9A8C ${unverified2} \u6B21` : ""}`
+      text: `${state} \xB7 \u5DE5\u5177\u8C03\u7528 ${tools} \u6B21 \xB7 \u5DF2\u6838\u9A8C\u64CD\u4F5C ${verified} \u6B21${verifiedGroups ? ` \xB7 \u5DF2\u9010\u7EC4\u6838\u9A8C ${verifiedGroups} \u7EC4\u9009\u62E9\u63A7\u4EF6` : ""}${unverified2 ? ` \xB7 \u5DF2\u6267\u884C\u4F46\u672A\u6838\u9A8C ${unverified2} \u6B21` : ""}`
     };
   };
 
@@ -426,7 +427,7 @@
   }
 
   // src/ui/styles.css
-  var styles_default = ':host {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483647;\n  pointer-events: none;\n}\n\n.widget {\n  position: absolute;\n  left: 0;\n  top: 0;\n  width: 100px;\n  height: 100px;\n  pointer-events: none;\n  transition: transform 140ms ease;\n  will-change: left, top, transform;\n}\n\n.widget.dragging {\n  transition: none;\n}\n\n.widget.hidden {\n  opacity: 0;\n  transform: scale(0.92);\n  pointer-events: none;\n}\n\n.button {\n  all: initial;\n  box-sizing: border-box;\n  display: block;\n  width: 100%;\n  height: 100%;\n  cursor: grab;\n  pointer-events: auto;\n  user-select: none;\n  -webkit-user-select: none;\n  touch-action: none;\n  border: none;\n  background: transparent;\n  padding: 0;\n  transition: transform 160ms ease, filter 160ms ease;\n}\n\n.button:hover {\n  transform: translateY(-2px) scale(1.02);\n  filter: drop-shadow(0 14px 28px rgba(21, 38, 23, 0.22));\n}\n\n.button:active,\n.widget.dragging .button {\n  cursor: grabbing;\n  transform: scale(1.04);\n}\n\n.avatar {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n  pointer-events: none;\n  -webkit-user-drag: none;\n  filter: drop-shadow(0 10px 20px rgba(60, 82, 48, 0.24));\n}\n\n.dialog {\n  position: fixed;\n  left: 20px;\n  top: 20px;\n  width: min(420px, calc(100vw - 40px));\n  height: min(520px, calc(100vh - 40px));\n  min-width: 280px;\n  container-type: inline-size;\n  min-height: 220px;\n  max-width: calc(100vw - 40px);\n  max-height: calc(100vh - 40px);\n  overflow: hidden;\n  border-radius: 18px;\n  background: rgba(255, 255, 255, 0.88);\n  backdrop-filter: blur(14px);\n  -webkit-backdrop-filter: blur(14px);\n  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.32);\n  border: 1px solid rgba(255, 255, 255, 0.5);\n  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,\n    "Apple Color Emoji", "Segoe UI Emoji";\n  color: rgba(20, 26, 22, 0.92);\n  display: none;\n  flex-direction: column;\n  pointer-events: auto;\n  opacity: 0;\n  visibility: hidden;\n  transform: translateY(6px) scale(0.99);\n  transition: opacity 160ms ease, visibility 160ms ease, transform 160ms ease;\n}\n\n.dialog::before {\n  content: "";\n  position: absolute;\n  inset: 0;\n  background-image: var(--dialog-bg-url);\n  background-size: cover;\n  background-position: center;\n  background-repeat: no-repeat;\n  opacity: 0.22;\n  pointer-events: none;\n}\n\n.dialog > * {\n  position: relative;\n  z-index: 1;\n}\n\n.dialog.open {\n  display: flex;\n}\n\n.dialog.visible {\n  opacity: 1;\n  visibility: visible;\n  transform: none;\n}\n\n.selection-action-menu {\n  position: fixed;\n  z-index: 60;\n  min-width: 108px;\n  padding: 4px;\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.94);\n  backdrop-filter: blur(12px);\n  -webkit-backdrop-filter: blur(12px);\n  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);\n  border: 1px solid rgba(255, 255, 255, 0.55);\n  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,\n    "Apple Color Emoji", "Segoe UI Emoji";\n  pointer-events: auto;\n  opacity: 0;\n  transform: translateY(4px);\n  transition: opacity 120ms ease, transform 120ms ease;\n}\n\n.selection-action-menu.open {\n  opacity: 1;\n  transform: none;\n}\n\n.selection-action-item {\n  all: unset;\n  box-sizing: border-box;\n  display: block;\n  width: 100%;\n  padding: 8px 12px;\n  border-radius: 8px;\n  font-size: 14px;\n  font-weight: 500;\n  color: rgba(20, 26, 22, 0.92);\n  cursor: pointer;\n  text-align: center;\n}\n\n.selection-action-item:hover {\n  background: rgba(120, 180, 90, 0.18);\n}\n\n.tool-log {\n  align-self: flex-start;\n  max-width: 92%;\n  padding: 5px 9px;\n  border-radius: 9px;\n  background: rgba(74, 153, 96, 0.10);\n  color: rgba(36, 100, 54, 0.82);\n  font-size: 11px;\n  line-height: 1.4;\n  word-break: break-word;\n}\n\n.tool-log.error {\n  background: rgba(200, 50, 50, 0.10);\n  color: rgba(170, 45, 45, 0.9);\n}\n\n.dialog.dragging .dialog-header {\n  cursor: grabbing;\n}\n\n.resize-handle {\n  position: absolute;\n  z-index: 10;\n  pointer-events: auto;\n  background: transparent;\n}\n\n.resize-handle.n,\n.resize-handle.s {\n  left: 10px;\n  right: 10px;\n  height: 10px;\n}\n\n.resize-handle.e,\n.resize-handle.w {\n  top: 10px;\n  bottom: 10px;\n  width: 10px;\n}\n\n.resize-handle.n {\n  top: -4px;\n  cursor: ns-resize;\n}\n\n.resize-handle.s {\n  bottom: -4px;\n  cursor: ns-resize;\n}\n\n.resize-handle.e {\n  right: -4px;\n  cursor: ew-resize;\n}\n\n.resize-handle.w {\n  left: -4px;\n  cursor: ew-resize;\n}\n\n.resize-handle.ne,\n.resize-handle.nw,\n.resize-handle.se,\n.resize-handle.sw {\n  width: 14px;\n  height: 14px;\n}\n\n.resize-handle.ne {\n  top: -5px;\n  right: -5px;\n  cursor: nesw-resize;\n}\n\n.resize-handle.nw {\n  top: -5px;\n  left: -5px;\n  cursor: nwse-resize;\n}\n\n.resize-handle.se {\n  bottom: -5px;\n  right: -5px;\n  cursor: nwse-resize;\n}\n\n.resize-handle.sw {\n  bottom: -5px;\n  left: -5px;\n  cursor: nesw-resize;\n}\n\n.dialog-header {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 12px 14px;\n  background: linear-gradient(180deg, #ddffaa, #ddffaa00);\n  border-bottom: 1px solid rgba(20, 26, 22, 0.10);\n  cursor: move;\n  user-select: none;\n  -webkit-user-select: none;\n  touch-action: none;\n}\n\n.dialog-title {\n  font-size: 14px;\n  font-weight: 650;\n  letter-spacing: 0.2px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: rgba(12, 26, 18, 0.88);\n}\n\n.icon-button {\n  all: initial;\n  box-sizing: border-box;\n  pointer-events: auto;\n  cursor: pointer;\n  border: none;\n  background: rgba(20, 26, 22, 0.06);\n  color: rgba(20, 26, 22, 0.86);\n  border-radius: 12px;\n  padding: 8px 10px;\n  font-size: 12px;\n  line-height: 1;\n  transition: transform 120ms ease, background 120ms ease;\n  font-family: inherit;\n}\n\n.icon-button:hover {\n  transform: translateY(-1px);\n}\n\n.icon-button[aria-label] {\n  position: relative;\n}\n\n:is(.icon-button[aria-label], .mode-option[data-tooltip])::after {\n  content: attr(aria-label);\n  position: absolute;\n  left: 50%;\n  transform: translateX(-50%) translateY(-2px);\n  opacity: 0;\n  pointer-events: none;\n  white-space: nowrap;\n  font-size: 11px;\n  line-height: 1;\n  padding: 7px 9px;\n  border-radius: 10px;\n  background: rgba(20, 26, 22, 0.86);\n  color: rgba(255, 255, 255, 0.94);\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);\n  transition: opacity 120ms ease, transform 120ms ease;\n  z-index: 40;\n}\n\n:is(.icon-button[aria-label], .mode-option[data-tooltip])::before {\n  content: "";\n  position: absolute;\n  left: 50%;\n  width: 10px;\n  height: 10px;\n  transform: translateX(-50%) rotate(45deg);\n  opacity: 0;\n  pointer-events: none;\n  background: rgba(20, 26, 22, 0.86);\n  transition: opacity 120ms ease, transform 120ms ease;\n  z-index: 39;\n}\n\n.mode-option[data-tooltip]::after {\n  content: attr(data-tooltip);\n}\n\n/* Header tooltips open below the controls, inside the dialog. */\n.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::after {\n  top: calc(100% + 10px);\n}\n.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::before {\n  top: calc(100% + 6px);\n}\n\n/* Send button: tooltip above (keeps it inside dialog) */\n.send[aria-label]::after {\n  bottom: calc(100% + 10px);\n}\n.send[aria-label]::before {\n  bottom: calc(100% + 6px);\n}\n\n.attach[aria-label]::after {\n  bottom: calc(100% + 10px);\n}\n.attach[aria-label]::before {\n  bottom: calc(100% + 6px);\n}\n\n.icon-button[aria-label]:is(:hover, :focus-visible)::after,\n.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::after {\n  opacity: 1;\n  transform: translateX(-50%) translateY(0);\n}\n\n.icon-button[aria-label]:is(:hover, :focus-visible)::before,\n.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::before {\n  opacity: 1;\n  transform: translateX(-50%) rotate(45deg) translateY(0);\n}\n\n.icon-button[disabled]::after,\n.icon-button[disabled]::before {\n  display: none;\n}\n\n.icon-button[disabled] {\n  cursor: default;\n  opacity: 0.45;\n  pointer-events: none;\n}\n\n.clear-context-button {\n  display: grid;\n  place-items: center;\n  width: 30px;\n  height: 28px;\n  padding: 0;\n  border-radius: 10px;\n}\n\n.clear-context-icon {\n  display: block;\n  width: 24px;\n  height: 24px;\n  object-fit: contain;\n}\n\n.clear-context-button:hover {\n  background: rgba(200, 70, 70, 0.10);\n}\n\n.clear-context-button:focus-visible {\n  outline: 2px solid #446e4d;\n  outline-offset: 1px;\n}\n\n.close-button {\n  background: transparent;\n  padding: 0;\n  width: 28px;\n  height: 28px;\n  border-radius: 10px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.close-button:hover {\n  background: transparent;\n  transform: none;\n}\n\n.close-icon {\n  width: 28px;\n  height: 28px;\n  object-fit: contain;\n  display: block;\n}\n\n.dialog-actions {\n  display: flex;\n  align-items: center;\n  flex: none;\n  gap: 8px;\n}\n\n.mode-picker {\n  display: inline-flex;\n  box-sizing: border-box;\n  height: 28px;\n  padding: 0 1px;\n  border: 1px solid rgba(137, 165, 94, .66);\n  border-radius: 999px;\n  background: rgba(241, 249, 213, .78);\n  box-shadow: inset 0 1px 2px rgba(118, 143, 83, .12);\n}\n\n.mode-option {\n  position: relative;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  border-radius: inherit;\n}\n\n.mode-option input {\n  position: absolute;\n  inset: 0;\n  box-sizing: border-box;\n  width: 100%;\n  height: 100%;\n  margin: 0;\n  opacity: 0;\n  cursor: pointer;\n}\n\n.mode-option .mode-icon {\n  display: block;\n  width: 20px;\n  height: 20px;\n  object-fit: contain;\n  pointer-events: none;\n}\n\n.mode-option:not(:has(input:checked, input:disabled)):hover {\n  background: rgba(150, 181, 101, .18);\n}\n\n.mode-option:has(input:checked) {\n  background: linear-gradient(165deg, #cadd85, #99b572 85%);\n  box-shadow: inset 0 0 0 1px rgba(110, 148, 77, .44), inset 0 2px 2px rgba(255, 255, 236, .75);\n}\n\n.mode-option:has(input:focus-visible) {\n  z-index: 1;\n  outline: 2px solid #446e4d;\n  outline-offset: 1px;\n}\n\n.mode-option:has(input:disabled) {\n  opacity: .55;\n}\n\n.mode-option input:disabled {\n  cursor: not-allowed;\n}\n\n@container (max-width: 340px) {\n  .dialog-header { gap: 4px; padding-inline: 6px; }\n  .dialog-actions { gap: 4px; }\n}\n\n.settings-button {\n  background: transparent;\n  padding: 0;\n  width: 28px;\n  height: 28px;\n  border-radius: 10px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.settings-button:hover {\n  background: transparent;\n  transform: none;\n}\n\n.settings-icon {\n  width: 28px;\n  height: 28px;\n  object-fit: contain;\n  display: block;\n}\n\n.settings-panel {\n  position: absolute;\n  top: 48px;\n  right: 12px;\n  width: min(340px, calc(100% - 24px));\n  max-height: calc(100% - 60px);\n  overflow-y: auto;\n  box-sizing: border-box;\n  display: none;\n  flex-direction: column;\n  gap: 8px;\n  padding: 12px;\n  border-radius: 14px;\n  background: rgba(255, 255, 255, 0.96);\n  border: 1px solid rgba(20, 26, 22, 0.10);\n  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.22);\n  backdrop-filter: blur(10px);\n  -webkit-backdrop-filter: blur(10px);\n  z-index: 20;\n}\n\n.settings-panel.open {\n  display: flex;\n}\n\n.settings-title {\n  font-size: 13px;\n  font-weight: 650;\n  color: rgba(20, 26, 22, 0.9);\n  margin-bottom: 2px;\n}\n\n.model-settings-button {\n  align-self: flex-start;\n  padding: 7px 12px;\n  font-size: 12px;\n}\n\n.settings-hint:empty {\n  display: none;\n}\n\n.settings-hint {\n  font-size: 11px;\n  color: rgba(20, 26, 22, 0.45);\n  line-height: 1.4;\n}\n\n.settings-section {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  margin-top: 2px;\n  padding-top: 10px;\n  border-top: 1px solid rgba(20, 26, 22, 0.08);\n}\n\n.settings-section-title {\n  font-size: 12px;\n  font-weight: 650;\n  color: rgba(20, 26, 22, 0.82);\n}\n\n.settings-toggle-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  cursor: pointer;\n}\n\n.settings-toggle-copy {\n  min-width: 0;\n}\n\n.settings-toggle-label {\n  font-size: 12px;\n  font-weight: 600;\n  color: rgba(20, 26, 22, 0.84);\n}\n\n.settings-toggle-description {\n  margin-top: 3px;\n  font-size: 11px;\n  line-height: 1.38;\n  color: rgba(20, 26, 22, 0.52);\n}\n\n.toggle-switch {\n  appearance: none;\n  -webkit-appearance: none;\n  position: relative;\n  flex: 0 0 auto;\n  width: var(--toggle-width, 38px);\n  height: var(--toggle-height, 22px);\n  margin: 0;\n  border: 1px solid rgba(20, 26, 22, 0.16);\n  border-radius: 999px;\n  background: rgba(20, 26, 22, 0.14);\n  cursor: pointer;\n  transition: background 160ms ease, border-color 160ms ease;\n}\n\n.toggle-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: calc(var(--toggle-height, 22px) - 6px);\n  height: calc(var(--toggle-height, 22px) - 6px);\n  border-radius: 50%;\n  background: #fff;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);\n  transition: transform 160ms ease;\n}\n\n.toggle-switch:checked {\n  border-color: transparent;\n  background: linear-gradient(135deg, #6db082, #4a9960);\n}\n\n.toggle-switch:checked::after {\n  transform: translateX(calc(var(--toggle-width, 38px) - var(--toggle-height, 22px)));\n}\n\n.toggle-switch:focus-visible {\n  outline: 3px solid rgba(70, 120, 90, 0.24);\n  outline-offset: 2px;\n}\n\n.send {\n  background: transparent;\n  padding: 0;\n  width: 36px;\n  height: 36px;\n  border-radius: 12px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  margin-bottom: 4px;\n}\n\n.send:hover {\n  transform: none;\n}\n\n.send:disabled {\n  background: transparent;\n}\n\n.send-icon,\n.stop-icon {\n  width: 36px;\n  height: 36px;\n  object-fit: contain;\n  display: block;\n}\n\n.dialog-body {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  padding: 12px 14px;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n\n.messages {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 10px 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  scroll-behavior: smooth;\n}\n\n.msg {\n  max-width: 85%;\n  padding: 8px 12px;\n  border-radius: 14px;\n  font-size: 13px;\n  line-height: 1.5;\n  word-break: break-word;\n  white-space: pre-wrap;\n}\n\n.msg.user {\n  align-self: flex-end;\n  background: linear-gradient(135deg, #6db082, #4a9960);\n  color: #fff;\n  border-bottom-right-radius: 4px;\n}\n\n.msg.assistant {\n  align-self: flex-start;\n  background: rgba(20, 26, 22, 0.06);\n  color: rgba(20, 26, 22, 0.92);\n  border-bottom-left-radius: 4px;\n}\n\n.web-sources {\n  margin-top: 8px;\n  padding-top: 6px;\n  border-top: 1px solid rgba(50, 86, 59, 0.2);\n  font-size: 12px;\n  white-space: normal;\n}\n\n.web-sources summary {\n  cursor: pointer;\n  color: #365f42;\n}\n\n.web-sources ol {\n  margin: 6px 0 0;\n  padding-left: 22px;\n}\n\n.web-sources li + li {\n  margin-top: 5px;\n}\n\n.web-sources a {\n  color: #275d3b;\n  overflow-wrap: anywhere;\n}\n\n.web-sources small {\n  display: block;\n  color: #45584b;\n}\n\n.msg.error {\n  align-self: center;\n  background: rgba(200, 50, 50, 0.08);\n  color: rgba(180, 40, 40, 0.9);\n  font-size: 12px;\n  text-align: center;\n}\n\n.msg-welcome {\n  text-align: center;\n  font-size: 12px;\n  color: rgba(20, 26, 22, 0.42);\n  padding: 20px 10px 6px;\n  line-height: 1.5;\n}\n\n.think-block {\n  margin-bottom: 6px;\n}\n\n.think-toggle {\n  all: initial;\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  cursor: pointer;\n  font-family: inherit;\n  font-size: 11px;\n  color: rgba(20, 26, 22, 0.45);\n  padding: 2px 0;\n  user-select: none;\n  -webkit-user-select: none;\n}\n\n.think-toggle:hover {\n  color: rgba(20, 26, 22, 0.7);\n}\n\n.think-arrow {\n  display: inline-block;\n  font-size: 10px;\n  transition: transform 160ms ease;\n}\n\n.think-block.collapsed .think-arrow {\n  transform: rotate(-90deg);\n}\n\n.think-content {\n  margin-top: 4px;\n  padding: 6px 10px;\n  border-left: 2px solid rgba(20, 26, 22, 0.1);\n  font-size: 12px;\n  line-height: 1.5;\n  color: rgba(20, 26, 22, 0.5);\n  white-space: pre-wrap;\n  word-break: break-word;\n  max-height: 200px;\n  overflow-y: auto;\n  transition: max-height 200ms ease, opacity 200ms ease;\n}\n\n.think-block.collapsed .think-content {\n  max-height: 0;\n  overflow: hidden;\n  opacity: 0;\n  margin-top: 0;\n  padding-top: 0;\n  padding-bottom: 0;\n}\n\n.think-block.streaming:not(.collapsed) .think-content {\n  max-height: none;\n}\n\n.sticker {\n  display: block;\n  width: 120px;\n  height: 120px;\n  object-fit: contain;\n  pointer-events: none;\n  -webkit-user-drag: none;\n}\n\n.msg.sticker-msg {\n  background: transparent;\n  padding: 2px 0;\n  max-width: none;\n  border-radius: 0;\n}\n\n.reply-content {\n  white-space: normal;\n  word-break: break-word;\n}\n\n.execution-progress {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  margin: 0 0 7px;\n  padding: 6px 8px;\n  border: 1px solid rgba(74, 153, 96, 0.18);\n  border-radius: 9px;\n  background: rgba(109, 176, 130, 0.08);\n  color: rgba(20, 26, 22, 0.56);\n  font-size: 11px;\n  line-height: 1.35;\n}\n\n.execution-progress.paused {\n  border-color: rgba(201, 143, 55, 0.34);\n  background: rgba(201, 143, 55, 0.09);\n  color: rgba(114, 73, 20, 0.82);\n}\n\n.execution-progress-text {\n  flex: 1;\n  min-width: 0;\n}\n\n.execution-resume {\n  all: initial;\n  box-sizing: border-box;\n  flex: none;\n  padding: 4px 8px;\n  border-radius: 7px;\n  cursor: pointer;\n  background: #5aa773;\n  color: #fff;\n  font: inherit;\n  white-space: nowrap;\n}\n\n.execution-resume:hover {\n  background: #478f60;\n}\n\n.execution-resume:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.reply-content :where(p, ul, ol) {\n  margin: 0 0 8px 0;\n}\n\n.reply-content :where(p, ul, ol):last-child {\n  margin-bottom: 0;\n}\n\n.reply-content :where(ul, ol) {\n  padding-left: 18px;\n}\n\n.reply-content :where(a) {\n  color: rgba(70, 120, 90, 0.95);\n  text-decoration: underline;\n}\n\n.reply-content :where(pre) {\n  background: rgba(20, 26, 22, 0.06);\n  border: 1px solid rgba(20, 26, 22, 0.08);\n  border-radius: 12px;\n  padding: 10px;\n  overflow: auto;\n}\n\n.reply-content :where(code) {\n  background: rgba(20, 26, 22, 0.06);\n  border-radius: 8px;\n  padding: 2px 6px;\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;\n  font-size: 12px;\n}\n\n.reply-content :where(pre code) {\n  padding: 0;\n  background: transparent;\n  border-radius: 0;\n}\n\n.think-content :where(p, ul, ol) {\n  margin: 0 0 8px 0;\n}\n\n.think-content :where(ul, ol) {\n  padding-left: 18px;\n}\n\n.think-content :where(pre) {\n  background: rgba(20, 26, 22, 0.06);\n  border: 1px solid rgba(20, 26, 22, 0.08);\n  border-radius: 12px;\n  padding: 10px;\n  overflow: auto;\n}\n\n.think-content :where(code) {\n  background: rgba(20, 26, 22, 0.06);\n  border-radius: 8px;\n  padding: 2px 6px;\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;\n  font-size: 12px;\n}\n\n.think-content :where(pre code) {\n  padding: 0;\n  background: transparent;\n  border-radius: 0;\n}\n\n.typing-indicator {\n  display: inline-flex;\n  gap: 4px;\n  padding: 4px 0;\n}\n\n.typing-indicator span {\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: rgba(20, 26, 22, 0.3);\n  animation: typing-bounce 1.2s ease-in-out infinite;\n}\n\n.typing-indicator span:nth-child(2) {\n  animation-delay: 0.15s;\n}\n\n.typing-indicator span:nth-child(3) {\n  animation-delay: 0.3s;\n}\n\n@keyframes typing-bounce {\n  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }\n  30% { transform: translateY(-4px); opacity: 1; }\n}\n/* \u900F\u660E file \u53E0\u5728\u56FE\u6807\u4E0A\uFF1A\u6BD4 label \u5D4C\u5957 input \u5728\u6269\u5C55\u91CC\u66F4\u53EF\u9760 */\n.attach-slot {\n  position: relative;\n  flex-shrink: 0;\n  width: 40px;\n  height: 40px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  border-radius: 12px;\n  color: rgba(20, 26, 22, 0.72);\n}\n\n.attach-slot .image-file-input {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  margin: 0;\n  padding: 0;\n  opacity: 0;\n  cursor: pointer;\n  z-index: 2;\n  font-size: 0;\n}\n\n.attach-icon-layer {\n  position: absolute;\n  inset: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  z-index: 1;\n  pointer-events: none;\n}\n\n.attach-slot.attach-disabled {\n  opacity: 0.35;\n  cursor: not-allowed;\n}\n\n.attach-slot.attach-disabled .image-file-input {\n  cursor: not-allowed;\n  pointer-events: none;\n}\n\n.composer-wrap {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  flex-shrink: 0;\n  position: relative;\n  border-radius: 14px;\n  transition: box-shadow 120ms ease, background 120ms ease;\n}\n\n.attachment-transcription:not([hidden]) {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding-inline: 4px;\n  color: #36593e;\n  font-size: 12px;\n}\n\n.read-aloud {\n  display: none;\n  margin-top: 6px;\n  cursor: pointer;\n  border: 1px solid #c4d3c5;\n  border-radius: 8px;\n  padding: 4px 8px;\n  background: #f4f8f1;\n  color: #36593e;\n  font-family: inherit;\n  font-size: 11px;\n  line-height: 1.4;\n}\n.speech-enabled .read-aloud { display: inline-block; }\n\n.composer-wrap.composer-drag {\n  box-shadow: inset 0 0 0 2px rgba(70, 120, 90, 0.55);\n  background: rgba(70, 120, 90, 0.06);\n}\n\n.composer-hint {\n  font-size: 11px;\n  line-height: 1.35;\n  color: rgba(180, 60, 50, 0.95);\n  padding: 4px 2px 0;\n}\n\n.image-preview-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  align-items: flex-start;\n  max-height: 132px;\n  overflow-y: auto;\n}\n\n.image-preview-meta {\n  flex: 1 0 100%;\n  font-size: 11px;\n  line-height: 1.3;\n  color: rgba(20, 26, 22, 0.52);\n}\n\n.image-preview-item {\n  position: relative;\n  width: 56px;\n  height: 56px;\n  border-radius: 10px;\n  overflow: hidden;\n  flex-shrink: 0;\n  border: 1px solid rgba(20, 26, 22, 0.12);\n  background: rgba(255, 255, 255, 0.65);\n}\n\n.image-preview-thumb {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n  display: block;\n}\n\n.image-preview-remove {\n  all: initial;\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: rgba(0, 0, 0, 0.55);\n  color: #fff;\n  font-size: 14px;\n  line-height: 20px;\n  text-align: center;\n  cursor: pointer;\n  font-family: inherit;\n}\n\n.image-preview-remove:hover {\n  background: rgba(0, 0, 0, 0.72);\n}\n\n.composer {\n  display: flex;\n  gap: 8px;\n  align-items: flex-end;\n}\n\n.attach-icon {\n  display: block;\n}\n\n.msg-images {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-bottom: 6px;\n}\n\n.msg-image {\n  max-width: 140px;\n  max-height: 140px;\n  border-radius: 10px;\n  object-fit: cover;\n  border: 1px solid rgba(20, 26, 22, 0.08);\n}\n\n.msg.user .msg-text {\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n.input {\n  flex: 1;\n  min-width: 0;\n  resize: none;\n  border-radius: 14px;\n  border: 1px solid rgba(20, 26, 22, 0.12);\n  background: rgba(255, 255, 255, 0.9);\n  color: rgba(20, 26, 22, 0.92);\n  caret-color: rgba(20, 26, 22, 0.92);\n  color-scheme: light;\n  padding: 10px 12px;\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 1.35;\n  outline: none;\n}\n\n.input::placeholder {\n  color: rgba(20, 26, 22, 0.45);\n}\n\n.input:focus {\n  border-color: rgba(70, 120, 90, 0.55);\n  box-shadow: 0 0 0 4px rgba(70, 120, 90, 0.18);\n}\n\n.input:disabled {\n  opacity: 0.5;\n  cursor: not-allowed;\n}\n\n.send {\n  white-space: nowrap;\n  font-weight: 650;\n}\n\n.send:disabled {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n.document-preview-item {\n  position: relative;\n  max-width: 100%;\n  border: 1px solid rgba(20, 26, 22, 0.12);\n  border-radius: 8px;\n  padding: 4px 27px 4px 7px;\n  font-size: 12px;\n  background: rgba(255, 255, 255, 0.65);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n';
+  var styles_default = ':host {\r\n  position: fixed;\r\n  inset: 0;\r\n  z-index: 2147483647;\r\n  pointer-events: none;\r\n}\r\n\r\n.widget {\r\n  position: absolute;\r\n  left: 0;\r\n  top: 0;\r\n  width: 100px;\r\n  height: 100px;\r\n  pointer-events: none;\r\n  transition: transform 140ms ease;\r\n  will-change: left, top, transform;\r\n}\r\n\r\n.widget.dragging {\r\n  transition: none;\r\n}\r\n\r\n.widget.hidden {\r\n  opacity: 0;\r\n  transform: scale(0.92);\r\n  pointer-events: none;\r\n}\r\n\r\n.button {\r\n  all: initial;\r\n  box-sizing: border-box;\r\n  display: block;\r\n  width: 100%;\r\n  height: 100%;\r\n  cursor: grab;\r\n  pointer-events: auto;\r\n  user-select: none;\r\n  -webkit-user-select: none;\r\n  touch-action: none;\r\n  border: none;\r\n  background: transparent;\r\n  padding: 0;\r\n  transition: transform 160ms ease, filter 160ms ease;\r\n}\r\n\r\n.button:hover {\r\n  transform: translateY(-2px) scale(1.02);\r\n  filter: drop-shadow(0 14px 28px rgba(21, 38, 23, 0.22));\r\n}\r\n\r\n.button:active,\r\n.widget.dragging .button {\r\n  cursor: grabbing;\r\n  transform: scale(1.04);\r\n}\r\n\r\n.avatar {\r\n  display: block;\r\n  width: 100%;\r\n  height: 100%;\r\n  object-fit: contain;\r\n  pointer-events: none;\r\n  -webkit-user-drag: none;\r\n  filter: drop-shadow(0 10px 20px rgba(60, 82, 48, 0.24));\r\n}\r\n\r\n.dialog {\r\n  position: fixed;\r\n  left: 20px;\r\n  top: 20px;\r\n  width: min(420px, calc(100vw - 40px));\r\n  height: min(520px, calc(100vh - 40px));\r\n  min-width: 280px;\r\n  container-type: inline-size;\r\n  min-height: 220px;\r\n  max-width: calc(100vw - 40px);\r\n  max-height: calc(100vh - 40px);\r\n  overflow: hidden;\r\n  border-radius: 18px;\r\n  background: rgba(255, 255, 255, 0.88);\r\n  backdrop-filter: blur(14px);\r\n  -webkit-backdrop-filter: blur(14px);\r\n  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.32);\r\n  border: 1px solid rgba(255, 255, 255, 0.5);\r\n  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,\r\n    "Apple Color Emoji", "Segoe UI Emoji";\r\n  color: rgba(20, 26, 22, 0.92);\r\n  display: none;\r\n  flex-direction: column;\r\n  pointer-events: auto;\r\n  opacity: 0;\r\n  visibility: hidden;\r\n  transform: translateY(6px) scale(0.99);\r\n  transition: opacity 160ms ease, visibility 160ms ease, transform 160ms ease;\r\n}\r\n\r\n.dialog::before {\r\n  content: "";\r\n  position: absolute;\r\n  inset: 0;\r\n  background-image: var(--dialog-bg-url);\r\n  background-size: cover;\r\n  background-position: center;\r\n  background-repeat: no-repeat;\r\n  opacity: 0.22;\r\n  pointer-events: none;\r\n}\r\n\r\n.dialog > * {\r\n  position: relative;\r\n  z-index: 1;\r\n}\r\n\r\n.dialog.open {\r\n  display: flex;\r\n}\r\n\r\n.dialog.visible {\r\n  opacity: 1;\r\n  visibility: visible;\r\n  transform: none;\r\n}\r\n\r\n.selection-action-menu {\r\n  position: fixed;\r\n  z-index: 60;\r\n  min-width: 108px;\r\n  padding: 4px;\r\n  border-radius: 12px;\r\n  background: rgba(255, 255, 255, 0.94);\r\n  backdrop-filter: blur(12px);\r\n  -webkit-backdrop-filter: blur(12px);\r\n  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);\r\n  border: 1px solid rgba(255, 255, 255, 0.55);\r\n  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,\r\n    "Apple Color Emoji", "Segoe UI Emoji";\r\n  pointer-events: auto;\r\n  opacity: 0;\r\n  transform: translateY(4px);\r\n  transition: opacity 120ms ease, transform 120ms ease;\r\n}\r\n\r\n.selection-action-menu.open {\r\n  opacity: 1;\r\n  transform: none;\r\n}\r\n\r\n.selection-action-item {\r\n  all: unset;\r\n  box-sizing: border-box;\r\n  display: block;\r\n  width: 100%;\r\n  padding: 8px 12px;\r\n  border-radius: 8px;\r\n  font-size: 14px;\r\n  font-weight: 500;\r\n  color: rgba(20, 26, 22, 0.92);\r\n  cursor: pointer;\r\n  text-align: center;\r\n}\r\n\r\n.selection-action-item:hover {\r\n  background: rgba(120, 180, 90, 0.18);\r\n}\r\n\r\n.tool-log {\r\n  align-self: flex-start;\r\n  max-width: 92%;\r\n  padding: 5px 9px;\r\n  border-radius: 9px;\r\n  background: rgba(74, 153, 96, 0.10);\r\n  color: rgba(36, 100, 54, 0.82);\r\n  font-size: 11px;\r\n  line-height: 1.4;\r\n  word-break: break-word;\r\n}\r\n\r\n.tool-log.error {\r\n  background: rgba(200, 50, 50, 0.10);\r\n  color: rgba(170, 45, 45, 0.9);\r\n}\r\n\r\n.dialog.dragging .dialog-header {\r\n  cursor: grabbing;\r\n}\r\n\r\n.resize-handle {\r\n  position: absolute;\r\n  z-index: 10;\r\n  pointer-events: auto;\r\n  background: transparent;\r\n}\r\n\r\n.resize-handle.n,\r\n.resize-handle.s {\r\n  left: 10px;\r\n  right: 10px;\r\n  height: 10px;\r\n}\r\n\r\n.resize-handle.e,\r\n.resize-handle.w {\r\n  top: 10px;\r\n  bottom: 10px;\r\n  width: 10px;\r\n}\r\n\r\n.resize-handle.n {\r\n  top: -4px;\r\n  cursor: ns-resize;\r\n}\r\n\r\n.resize-handle.s {\r\n  bottom: -4px;\r\n  cursor: ns-resize;\r\n}\r\n\r\n.resize-handle.e {\r\n  right: -4px;\r\n  cursor: ew-resize;\r\n}\r\n\r\n.resize-handle.w {\r\n  left: -4px;\r\n  cursor: ew-resize;\r\n}\r\n\r\n.resize-handle.ne,\r\n.resize-handle.nw,\r\n.resize-handle.se,\r\n.resize-handle.sw {\r\n  width: 14px;\r\n  height: 14px;\r\n}\r\n\r\n.resize-handle.ne {\r\n  top: -5px;\r\n  right: -5px;\r\n  cursor: nesw-resize;\r\n}\r\n\r\n.resize-handle.nw {\r\n  top: -5px;\r\n  left: -5px;\r\n  cursor: nwse-resize;\r\n}\r\n\r\n.resize-handle.se {\r\n  bottom: -5px;\r\n  right: -5px;\r\n  cursor: nwse-resize;\r\n}\r\n\r\n.resize-handle.sw {\r\n  bottom: -5px;\r\n  left: -5px;\r\n  cursor: nesw-resize;\r\n}\r\n\r\n.dialog-header {\r\n  position: sticky;\r\n  top: 0;\r\n  z-index: 2;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 12px 14px;\r\n  background: linear-gradient(180deg, #ddffaa, #ddffaa00);\r\n  border-bottom: 1px solid rgba(20, 26, 22, 0.10);\r\n  cursor: move;\r\n  user-select: none;\r\n  -webkit-user-select: none;\r\n  touch-action: none;\r\n}\r\n\r\n.dialog-title {\r\n  font-size: 14px;\r\n  font-weight: 650;\r\n  letter-spacing: 0.2px;\r\n  white-space: nowrap;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  color: rgba(12, 26, 18, 0.88);\r\n}\r\n\r\n.icon-button {\r\n  all: initial;\r\n  box-sizing: border-box;\r\n  pointer-events: auto;\r\n  cursor: pointer;\r\n  border: none;\r\n  background: rgba(20, 26, 22, 0.06);\r\n  color: rgba(20, 26, 22, 0.86);\r\n  border-radius: 12px;\r\n  padding: 8px 10px;\r\n  font-size: 12px;\r\n  line-height: 1;\r\n  transition: transform 120ms ease, background 120ms ease;\r\n  font-family: inherit;\r\n}\r\n\r\n.icon-button:hover {\r\n  transform: translateY(-1px);\r\n}\r\n\r\n.icon-button[aria-label] {\r\n  position: relative;\r\n}\r\n\r\n:is(.icon-button[aria-label], .mode-option[data-tooltip])::after {\r\n  content: attr(aria-label);\r\n  position: absolute;\r\n  left: 50%;\r\n  transform: translateX(-50%) translateY(-2px);\r\n  opacity: 0;\r\n  pointer-events: none;\r\n  white-space: nowrap;\r\n  font-size: 11px;\r\n  line-height: 1;\r\n  padding: 7px 9px;\r\n  border-radius: 10px;\r\n  background: rgba(20, 26, 22, 0.86);\r\n  color: rgba(255, 255, 255, 0.94);\r\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);\r\n  transition: opacity 120ms ease, transform 120ms ease;\r\n  z-index: 40;\r\n}\r\n\r\n:is(.icon-button[aria-label], .mode-option[data-tooltip])::before {\r\n  content: "";\r\n  position: absolute;\r\n  left: 50%;\r\n  width: 10px;\r\n  height: 10px;\r\n  transform: translateX(-50%) rotate(45deg);\r\n  opacity: 0;\r\n  pointer-events: none;\r\n  background: rgba(20, 26, 22, 0.86);\r\n  transition: opacity 120ms ease, transform 120ms ease;\r\n  z-index: 39;\r\n}\r\n\r\n.mode-option[data-tooltip]::after {\r\n  content: attr(data-tooltip);\r\n}\r\n\r\n/* Header tooltips open below the controls, inside the dialog. */\r\n.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::after {\r\n  top: calc(100% + 10px);\r\n}\r\n.dialog-header :is(.icon-button[aria-label], .mode-option[data-tooltip])::before {\r\n  top: calc(100% + 6px);\r\n}\r\n\r\n/* Send button: tooltip above (keeps it inside dialog) */\r\n.send[aria-label]::after {\r\n  bottom: calc(100% + 10px);\r\n}\r\n.send[aria-label]::before {\r\n  bottom: calc(100% + 6px);\r\n}\r\n\r\n.attach[aria-label]::after {\r\n  bottom: calc(100% + 10px);\r\n}\r\n.attach[aria-label]::before {\r\n  bottom: calc(100% + 6px);\r\n}\r\n\r\n.icon-button[aria-label]:is(:hover, :focus-visible)::after,\r\n.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::after {\r\n  opacity: 1;\r\n  transform: translateX(-50%) translateY(0);\r\n}\r\n\r\n.icon-button[aria-label]:is(:hover, :focus-visible)::before,\r\n.mode-option[data-tooltip]:is(:hover, :has(input:focus-visible))::before {\r\n  opacity: 1;\r\n  transform: translateX(-50%) rotate(45deg) translateY(0);\r\n}\r\n\r\n.icon-button[disabled]::after,\r\n.icon-button[disabled]::before {\r\n  display: none;\r\n}\r\n\r\n.icon-button[disabled] {\r\n  cursor: default;\r\n  opacity: 0.45;\r\n  pointer-events: none;\r\n}\r\n\r\n.clear-context-button {\r\n  display: grid;\r\n  place-items: center;\r\n  width: 30px;\r\n  height: 28px;\r\n  padding: 0;\r\n  border-radius: 10px;\r\n}\r\n\r\n.clear-context-icon {\r\n  display: block;\r\n  width: 24px;\r\n  height: 24px;\r\n  object-fit: contain;\r\n}\r\n\r\n.clear-context-button:hover {\r\n  background: rgba(200, 70, 70, 0.10);\r\n}\r\n\r\n.clear-context-button:focus-visible {\r\n  outline: 2px solid #446e4d;\r\n  outline-offset: 1px;\r\n}\r\n\r\n.close-button {\r\n  background: transparent;\r\n  padding: 0;\r\n  width: 28px;\r\n  height: 28px;\r\n  border-radius: 10px;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n}\r\n\r\n.close-button:hover {\r\n  background: transparent;\r\n  transform: none;\r\n}\r\n\r\n.close-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  object-fit: contain;\r\n  display: block;\r\n}\r\n\r\n.dialog-actions {\r\n  display: flex;\r\n  align-items: center;\r\n  flex: none;\r\n  gap: 8px;\r\n}\r\n\r\n.mode-picker {\r\n  display: inline-flex;\r\n  box-sizing: border-box;\r\n  height: 28px;\r\n  padding: 0 1px;\r\n  border: 1px solid rgba(137, 165, 94, .66);\r\n  border-radius: 999px;\r\n  background: rgba(241, 249, 213, .78);\r\n  box-shadow: inset 0 1px 2px rgba(118, 143, 83, .12);\r\n}\r\n\r\n.mode-option {\r\n  position: relative;\r\n  display: grid;\r\n  place-items: center;\r\n  width: 36px;\r\n  border-radius: inherit;\r\n}\r\n\r\n.mode-option input {\r\n  position: absolute;\r\n  inset: 0;\r\n  box-sizing: border-box;\r\n  width: 100%;\r\n  height: 100%;\r\n  margin: 0;\r\n  opacity: 0;\r\n  cursor: pointer;\r\n}\r\n\r\n.mode-option .mode-icon {\r\n  display: block;\r\n  width: 20px;\r\n  height: 20px;\r\n  object-fit: contain;\r\n  pointer-events: none;\r\n}\r\n\r\n.mode-option:not(:has(input:checked, input:disabled)):hover {\r\n  background: rgba(150, 181, 101, .18);\r\n}\r\n\r\n.mode-option:has(input:checked) {\r\n  background: linear-gradient(165deg, #cadd85, #99b572 85%);\r\n  box-shadow: inset 0 0 0 1px rgba(110, 148, 77, .44), inset 0 2px 2px rgba(255, 255, 236, .75);\r\n}\r\n\r\n.mode-option:has(input:focus-visible) {\r\n  z-index: 1;\r\n  outline: 2px solid #446e4d;\r\n  outline-offset: 1px;\r\n}\r\n\r\n.mode-option:has(input:disabled) {\r\n  opacity: .55;\r\n}\r\n\r\n.mode-option input:disabled {\r\n  cursor: not-allowed;\r\n}\r\n\r\n@container (max-width: 340px) {\r\n  .dialog-header { gap: 4px; padding-inline: 6px; }\r\n  .dialog-actions { gap: 4px; }\r\n}\r\n\r\n.settings-button {\r\n  background: transparent;\r\n  padding: 0;\r\n  width: 28px;\r\n  height: 28px;\r\n  border-radius: 10px;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n}\r\n\r\n.settings-button:hover {\r\n  background: transparent;\r\n  transform: none;\r\n}\r\n\r\n.settings-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  object-fit: contain;\r\n  display: block;\r\n}\r\n\r\n.settings-panel {\r\n  position: absolute;\r\n  top: 48px;\r\n  right: 12px;\r\n  width: min(340px, calc(100% - 24px));\r\n  max-height: calc(100% - 60px);\r\n  overflow-y: auto;\r\n  box-sizing: border-box;\r\n  display: none;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  padding: 12px;\r\n  border-radius: 14px;\r\n  background: rgba(255, 255, 255, 0.96);\r\n  border: 1px solid rgba(20, 26, 22, 0.10);\r\n  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.22);\r\n  backdrop-filter: blur(10px);\r\n  -webkit-backdrop-filter: blur(10px);\r\n  z-index: 20;\r\n}\r\n\r\n.settings-panel.open {\r\n  display: flex;\r\n}\r\n\r\n.settings-title {\r\n  font-size: 13px;\r\n  font-weight: 650;\r\n  color: rgba(20, 26, 22, 0.9);\r\n  margin-bottom: 2px;\r\n}\r\n\r\n.model-settings-button {\r\n  align-self: flex-start;\r\n  padding: 7px 12px;\r\n  font-size: 12px;\r\n}\r\n\r\n.settings-hint:empty {\r\n  display: none;\r\n}\r\n\r\n.settings-hint {\r\n  font-size: 11px;\r\n  color: rgba(20, 26, 22, 0.45);\r\n  line-height: 1.4;\r\n}\r\n\r\n.settings-section {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 7px;\r\n  margin-top: 2px;\r\n  padding-top: 10px;\r\n  border-top: 1px solid rgba(20, 26, 22, 0.08);\r\n}\r\n\r\n.settings-section-title {\r\n  font-size: 12px;\r\n  font-weight: 650;\r\n  color: rgba(20, 26, 22, 0.82);\r\n}\r\n\r\n.settings-toggle-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  cursor: pointer;\r\n}\r\n\r\n.settings-toggle-copy {\r\n  min-width: 0;\r\n}\r\n\r\n.settings-toggle-label {\r\n  font-size: 12px;\r\n  font-weight: 600;\r\n  color: rgba(20, 26, 22, 0.84);\r\n}\r\n\r\n.settings-toggle-description {\r\n  margin-top: 3px;\r\n  font-size: 11px;\r\n  line-height: 1.38;\r\n  color: rgba(20, 26, 22, 0.52);\r\n}\r\n\r\n.toggle-switch {\r\n  appearance: none;\r\n  -webkit-appearance: none;\r\n  position: relative;\r\n  flex: 0 0 auto;\r\n  width: var(--toggle-width, 38px);\r\n  height: var(--toggle-height, 22px);\r\n  margin: 0;\r\n  border: 1px solid rgba(20, 26, 22, 0.16);\r\n  border-radius: 999px;\r\n  background: rgba(20, 26, 22, 0.14);\r\n  cursor: pointer;\r\n  transition: background 160ms ease, border-color 160ms ease;\r\n}\r\n\r\n.toggle-switch::after {\r\n  content: "";\r\n  position: absolute;\r\n  top: 2px;\r\n  left: 2px;\r\n  width: calc(var(--toggle-height, 22px) - 6px);\r\n  height: calc(var(--toggle-height, 22px) - 6px);\r\n  border-radius: 50%;\r\n  background: #fff;\r\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);\r\n  transition: transform 160ms ease;\r\n}\r\n\r\n.toggle-switch:checked {\r\n  border-color: transparent;\r\n  background: linear-gradient(135deg, #6db082, #4a9960);\r\n}\r\n\r\n.toggle-switch:checked::after {\r\n  transform: translateX(calc(var(--toggle-width, 38px) - var(--toggle-height, 22px)));\r\n}\r\n\r\n.toggle-switch:focus-visible {\r\n  outline: 3px solid rgba(70, 120, 90, 0.24);\r\n  outline-offset: 2px;\r\n}\r\n\r\n.send {\r\n  background: transparent;\r\n  padding: 0;\r\n  width: 36px;\r\n  height: 36px;\r\n  border-radius: 12px;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  margin-bottom: 4px;\r\n}\r\n\r\n.send:hover {\r\n  transform: none;\r\n}\r\n\r\n.send:disabled {\r\n  background: transparent;\r\n}\r\n\r\n.send-icon,\r\n.stop-icon {\r\n  width: 36px;\r\n  height: 36px;\r\n  object-fit: contain;\r\n  display: block;\r\n}\r\n\r\n.dialog-body {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  padding: 12px 14px;\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow: hidden;\r\n}\r\n\r\n.messages {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  overflow-x: hidden;\r\n  padding: 10px 8px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  scroll-behavior: smooth;\r\n}\r\n\r\n.msg {\r\n  max-width: 85%;\r\n  padding: 8px 12px;\r\n  border-radius: 14px;\r\n  font-size: 13px;\r\n  line-height: 1.5;\r\n  word-break: break-word;\r\n  white-space: pre-wrap;\r\n}\r\n\r\n.msg.user {\r\n  align-self: flex-end;\r\n  background: linear-gradient(135deg, #6db082, #4a9960);\r\n  color: #fff;\r\n  border-bottom-right-radius: 4px;\r\n}\r\n\r\n.msg.assistant {\r\n  align-self: flex-start;\r\n  background: rgba(20, 26, 22, 0.06);\r\n  color: rgba(20, 26, 22, 0.92);\r\n  border-bottom-left-radius: 4px;\r\n}\r\n\r\n.web-sources {\r\n  margin-top: 8px;\r\n  padding-top: 6px;\r\n  border-top: 1px solid rgba(50, 86, 59, 0.2);\r\n  font-size: 12px;\r\n  white-space: normal;\r\n}\r\n\r\n.web-sources summary {\r\n  cursor: pointer;\r\n  color: #365f42;\r\n}\r\n\r\n.web-sources ol {\r\n  margin: 6px 0 0;\r\n  padding-left: 22px;\r\n}\r\n\r\n.web-sources li + li {\r\n  margin-top: 5px;\r\n}\r\n\r\n.web-sources a {\r\n  color: #275d3b;\r\n  overflow-wrap: anywhere;\r\n}\r\n\r\n.web-sources small {\r\n  display: block;\r\n  color: #45584b;\r\n}\r\n\r\n.msg.error {\r\n  align-self: center;\r\n  background: rgba(200, 50, 50, 0.08);\r\n  color: rgba(180, 40, 40, 0.9);\r\n  font-size: 12px;\r\n  text-align: center;\r\n}\r\n\r\n.msg-welcome {\r\n  text-align: center;\r\n  font-size: 12px;\r\n  color: rgba(20, 26, 22, 0.42);\r\n  padding: 20px 10px 6px;\r\n  line-height: 1.5;\r\n}\r\n\r\n.think-block {\r\n  margin-bottom: 6px;\r\n}\r\n\r\n.think-toggle {\r\n  all: initial;\r\n  box-sizing: border-box;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  cursor: pointer;\r\n  font-family: inherit;\r\n  font-size: 11px;\r\n  color: rgba(20, 26, 22, 0.45);\r\n  padding: 2px 0;\r\n  user-select: none;\r\n  -webkit-user-select: none;\r\n}\r\n\r\n.think-toggle:hover {\r\n  color: rgba(20, 26, 22, 0.7);\r\n}\r\n\r\n.think-arrow {\r\n  display: inline-block;\r\n  font-size: 10px;\r\n  transition: transform 160ms ease;\r\n}\r\n\r\n.think-block.collapsed .think-arrow {\r\n  transform: rotate(-90deg);\r\n}\r\n\r\n.think-content {\r\n  margin-top: 4px;\r\n  padding: 6px 10px;\r\n  border-left: 2px solid rgba(20, 26, 22, 0.1);\r\n  font-size: 12px;\r\n  line-height: 1.5;\r\n  color: rgba(20, 26, 22, 0.5);\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  max-height: 200px;\r\n  overflow-y: auto;\r\n  transition: max-height 200ms ease, opacity 200ms ease;\r\n}\r\n\r\n.think-block.collapsed .think-content {\r\n  max-height: 0;\r\n  overflow: hidden;\r\n  opacity: 0;\r\n  margin-top: 0;\r\n  padding-top: 0;\r\n  padding-bottom: 0;\r\n}\r\n\r\n.think-block.streaming:not(.collapsed) .think-content {\r\n  max-height: none;\r\n}\r\n\r\n.sticker {\r\n  display: block;\r\n  width: 120px;\r\n  height: 120px;\r\n  object-fit: contain;\r\n  pointer-events: none;\r\n  -webkit-user-drag: none;\r\n}\r\n\r\n.msg.sticker-msg {\r\n  background: transparent;\r\n  padding: 2px 0;\r\n  max-width: none;\r\n  border-radius: 0;\r\n}\r\n\r\n.reply-content {\r\n  white-space: normal;\r\n  word-break: break-word;\r\n}\r\n\r\n.execution-progress {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  margin: 0 0 7px;\r\n  padding: 6px 8px;\r\n  border: 1px solid rgba(74, 153, 96, 0.18);\r\n  border-radius: 9px;\r\n  background: rgba(109, 176, 130, 0.08);\r\n  color: rgba(20, 26, 22, 0.56);\r\n  font-size: 11px;\r\n  line-height: 1.35;\r\n}\r\n\r\n.execution-progress.paused {\r\n  border-color: rgba(201, 143, 55, 0.34);\r\n  background: rgba(201, 143, 55, 0.09);\r\n  color: rgba(114, 73, 20, 0.82);\r\n}\r\n\r\n.execution-progress-text {\r\n  flex: 1;\r\n  min-width: 0;\r\n}\r\n\r\n.execution-resume {\r\n  all: initial;\r\n  box-sizing: border-box;\r\n  flex: none;\r\n  padding: 4px 8px;\r\n  border-radius: 7px;\r\n  cursor: pointer;\r\n  background: #5aa773;\r\n  color: #fff;\r\n  font: inherit;\r\n  white-space: nowrap;\r\n}\r\n\r\n.execution-resume:hover {\r\n  background: #478f60;\r\n}\r\n\r\n.execution-resume:disabled {\r\n  opacity: 0.55;\r\n  cursor: default;\r\n}\r\n\r\n.reply-content :where(p, ul, ol) {\r\n  margin: 0 0 8px 0;\r\n}\r\n\r\n.reply-content :where(p, ul, ol):last-child {\r\n  margin-bottom: 0;\r\n}\r\n\r\n.reply-content :where(ul, ol) {\r\n  padding-left: 18px;\r\n}\r\n\r\n.reply-content :where(a) {\r\n  color: rgba(70, 120, 90, 0.95);\r\n  text-decoration: underline;\r\n}\r\n\r\n.reply-content :where(pre) {\r\n  background: rgba(20, 26, 22, 0.06);\r\n  border: 1px solid rgba(20, 26, 22, 0.08);\r\n  border-radius: 12px;\r\n  padding: 10px;\r\n  overflow: auto;\r\n}\r\n\r\n.reply-content :where(code) {\r\n  background: rgba(20, 26, 22, 0.06);\r\n  border-radius: 8px;\r\n  padding: 2px 6px;\r\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;\r\n  font-size: 12px;\r\n}\r\n\r\n.reply-content :where(pre code) {\r\n  padding: 0;\r\n  background: transparent;\r\n  border-radius: 0;\r\n}\r\n\r\n.think-content :where(p, ul, ol) {\r\n  margin: 0 0 8px 0;\r\n}\r\n\r\n.think-content :where(ul, ol) {\r\n  padding-left: 18px;\r\n}\r\n\r\n.think-content :where(pre) {\r\n  background: rgba(20, 26, 22, 0.06);\r\n  border: 1px solid rgba(20, 26, 22, 0.08);\r\n  border-radius: 12px;\r\n  padding: 10px;\r\n  overflow: auto;\r\n}\r\n\r\n.think-content :where(code) {\r\n  background: rgba(20, 26, 22, 0.06);\r\n  border-radius: 8px;\r\n  padding: 2px 6px;\r\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;\r\n  font-size: 12px;\r\n}\r\n\r\n.think-content :where(pre code) {\r\n  padding: 0;\r\n  background: transparent;\r\n  border-radius: 0;\r\n}\r\n\r\n.typing-indicator {\r\n  display: inline-flex;\r\n  gap: 4px;\r\n  padding: 4px 0;\r\n}\r\n\r\n.typing-indicator span {\r\n  display: inline-block;\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 50%;\r\n  background: rgba(20, 26, 22, 0.3);\r\n  animation: typing-bounce 1.2s ease-in-out infinite;\r\n}\r\n\r\n.typing-indicator span:nth-child(2) {\r\n  animation-delay: 0.15s;\r\n}\r\n\r\n.typing-indicator span:nth-child(3) {\r\n  animation-delay: 0.3s;\r\n}\r\n\r\n@keyframes typing-bounce {\r\n  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }\r\n  30% { transform: translateY(-4px); opacity: 1; }\r\n}\r\n/* \u900F\u660E file \u53E0\u5728\u56FE\u6807\u4E0A\uFF1A\u6BD4 label \u5D4C\u5957 input \u5728\u6269\u5C55\u91CC\u66F4\u53EF\u9760 */\r\n.attach-slot {\r\n  position: relative;\r\n  flex-shrink: 0;\r\n  width: 40px;\r\n  height: 40px;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  border-radius: 12px;\r\n  color: rgba(20, 26, 22, 0.72);\r\n}\r\n\r\n.attach-slot .image-file-input {\r\n  position: absolute;\r\n  inset: 0;\r\n  width: 100%;\r\n  height: 100%;\r\n  margin: 0;\r\n  padding: 0;\r\n  opacity: 0;\r\n  cursor: pointer;\r\n  z-index: 2;\r\n  font-size: 0;\r\n}\r\n\r\n.attach-icon-layer {\r\n  position: absolute;\r\n  inset: 0;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  z-index: 1;\r\n  pointer-events: none;\r\n}\r\n\r\n.attach-slot.attach-disabled {\r\n  opacity: 0.35;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.attach-slot.attach-disabled .image-file-input {\r\n  cursor: not-allowed;\r\n  pointer-events: none;\r\n}\r\n\r\n.composer-wrap {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  flex-shrink: 0;\r\n  position: relative;\r\n  border-radius: 14px;\r\n  transition: box-shadow 120ms ease, background 120ms ease;\r\n}\r\n\r\n.attachment-transcription:not([hidden]) {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding-inline: 4px;\r\n  color: #36593e;\r\n  font-size: 12px;\r\n}\r\n\r\n.read-aloud {\r\n  display: none;\r\n  margin-top: 6px;\r\n  cursor: pointer;\r\n  border: 1px solid #c4d3c5;\r\n  border-radius: 8px;\r\n  padding: 4px 8px;\r\n  background: #f4f8f1;\r\n  color: #36593e;\r\n  font-family: inherit;\r\n  font-size: 11px;\r\n  line-height: 1.4;\r\n}\r\n.speech-enabled .read-aloud { display: inline-block; }\r\n\r\n.composer-wrap.composer-drag {\r\n  box-shadow: inset 0 0 0 2px rgba(70, 120, 90, 0.55);\r\n  background: rgba(70, 120, 90, 0.06);\r\n}\r\n\r\n.composer-hint {\r\n  font-size: 11px;\r\n  line-height: 1.35;\r\n  color: rgba(180, 60, 50, 0.95);\r\n  padding: 4px 2px 0;\r\n}\r\n\r\n.image-preview-row {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  align-items: flex-start;\r\n  max-height: 132px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.image-preview-meta {\r\n  flex: 1 0 100%;\r\n  font-size: 11px;\r\n  line-height: 1.3;\r\n  color: rgba(20, 26, 22, 0.52);\r\n}\r\n\r\n.image-preview-item {\r\n  position: relative;\r\n  width: 56px;\r\n  height: 56px;\r\n  border-radius: 10px;\r\n  overflow: hidden;\r\n  flex-shrink: 0;\r\n  border: 1px solid rgba(20, 26, 22, 0.12);\r\n  background: rgba(255, 255, 255, 0.65);\r\n}\r\n\r\n.image-preview-thumb {\r\n  width: 100%;\r\n  height: 100%;\r\n  object-fit: cover;\r\n  display: block;\r\n}\r\n\r\n.image-preview-remove {\r\n  all: initial;\r\n  position: absolute;\r\n  top: 2px;\r\n  right: 2px;\r\n  width: 20px;\r\n  height: 20px;\r\n  border-radius: 50%;\r\n  background: rgba(0, 0, 0, 0.55);\r\n  color: #fff;\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  text-align: center;\r\n  cursor: pointer;\r\n  font-family: inherit;\r\n}\r\n\r\n.image-preview-remove:hover {\r\n  background: rgba(0, 0, 0, 0.72);\r\n}\r\n\r\n.composer {\r\n  display: flex;\r\n  gap: 8px;\r\n  align-items: flex-end;\r\n}\r\n\r\n.attach-icon {\r\n  display: block;\r\n}\r\n\r\n.msg-images {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n  margin-bottom: 6px;\r\n}\r\n\r\n.msg-image {\r\n  max-width: 140px;\r\n  max-height: 140px;\r\n  border-radius: 10px;\r\n  object-fit: cover;\r\n  border: 1px solid rgba(20, 26, 22, 0.08);\r\n}\r\n\r\n.msg.user .msg-text {\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n}\r\n\r\n.input {\r\n  flex: 1;\r\n  min-width: 0;\r\n  resize: none;\r\n  border-radius: 14px;\r\n  border: 1px solid rgba(20, 26, 22, 0.12);\r\n  background: rgba(255, 255, 255, 0.9);\r\n  color: rgba(20, 26, 22, 0.92);\r\n  caret-color: rgba(20, 26, 22, 0.92);\r\n  color-scheme: light;\r\n  padding: 10px 12px;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 1.35;\r\n  outline: none;\r\n}\r\n\r\n.input::placeholder {\r\n  color: rgba(20, 26, 22, 0.45);\r\n}\r\n\r\n.input:focus {\r\n  border-color: rgba(70, 120, 90, 0.55);\r\n  box-shadow: 0 0 0 4px rgba(70, 120, 90, 0.18);\r\n}\r\n\r\n.input:disabled {\r\n  opacity: 0.5;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.send {\r\n  white-space: nowrap;\r\n  font-weight: 650;\r\n}\r\n\r\n.send:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.document-preview-item {\r\n  position: relative;\r\n  max-width: 100%;\r\n  border: 1px solid rgba(20, 26, 22, 0.12);\r\n  border-radius: 8px;\r\n  padding: 4px 27px 4px 7px;\r\n  font-size: 12px;\r\n  background: rgba(255, 255, 255, 0.65);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n';
 
   // node_modules/markdown-it/lib/common/utils.mjs
   var utils_exports = {};
@@ -6431,36 +6432,70 @@
     if (explicit) return explicit.toUpperCase();
     const inputValue = String(element?.value || "").trim();
     if (/^[A-Za-z]$/.test(inputValue)) return inputValue.toUpperCase();
-    const match2 = String(text2 || rawNameFor(element) || "").match(/^\s*[（(]?\s*([A-Za-z])\s*[)）.、:：\-]\s*/);
+    const match2 = String(text2 || rawNameFor(element) || "").normalize("NFKC").match(/^\s*\(?\s*([A-Za-z])\s*[).、:\-]\s*/);
     return match2 ? match2[1].toUpperCase() : "";
   };
-  var questionContainerFor = (element) => closestComposed(
-    element,
-    "[data-question-id], [data-question], [data-questionid], fieldset, [role='radiogroup'], [role='group']"
-  );
-  var questionContextFor = (element, stateElement) => {
+  var checkableKinds = /* @__PURE__ */ new Set(["radio", "checkbox", "switch"]);
+  var choiceSelector = "input[type='radio'], input[type='checkbox'], [role='radio'], [role='checkbox'], [role='switch']";
+  var choiceClassSelector = "[class*='radio'], [class*='checkbox'], [class*='switch'], [class*='toggle']";
+  var questionSelector = "[data-question-id], [data-question], [data-questionid]";
+  var groupSelector = `${questionSelector}, fieldset, [role='radiogroup'], [role='group']`;
+  var questionContainerFor = (element) => closestComposed(element, groupSelector);
+  var textOf = (node) => String(node?.innerText || node?.textContent || "").trim();
+  var precedingGroupTitle = (container) => {
+    let group = container;
+    for (let depth = 0; group && depth < 3; depth += 1) {
+      const parent = composedParent(group);
+      if (!parent || ["body", "html", "form"].includes(tagName(parent))) break;
+      const previous = group.previousElementSibling;
+      if (previous) {
+        const interactive = `${choiceSelector}, ${choiceClassSelector}, input, textarea, select, button, a[href]`;
+        if (previous.matches?.(interactive) || previous.querySelector?.(interactive)) return "";
+        const text2 = textOf(previous);
+        const outlined = previous.matches?.("legend, h1, h2, h3, h4, h5, h6, [role='heading'], [data-question-stem]");
+        return outlined || /^\d+\s*[.．、)）:：]/.test(text2) ? text2 : "";
+      }
+      group = parent;
+    }
+    return "";
+  };
+  var questionContextFor = (element, stateElement, cache) => {
     const container = questionContainerFor(element) || questionContainerFor(stateElement);
-    if (!container) return { id: "", stem: "", type: "", optionTexts: [] };
-    const id = ["data-question-id", "data-question", "data-questionid", "id"].map((name) => String(container.getAttribute?.(name) || (name === "id" ? container.id : "")).trim()).find(Boolean) || "";
+    if (!container) return { container: null, id: "", stem: "", type: "", optionTexts: [] };
+    if (cache?.has(container)) return cache.get(container);
+    const question = closestComposed(container, questionSelector) || container;
+    const id = ["data-question-id", "data-question", "data-questionid"].map((name) => question.getAttribute?.(name)).find(Boolean) || container.id || "";
     let stem = String(container.getAttribute?.("data-question-stem") || "").trim();
     if (!stem) {
       try {
-        const stemNode = container.querySelector("[data-question-stem], legend, h1, h2, h3, h4, h5, h6");
-        stem = String(stemNode?.innerText || stemNode?.textContent || "").trim();
+        const stemNode = question.querySelector("[data-question-stem], legend, h1, h2, h3, h4, h5, h6, [role='heading']");
+        stem = textOf(stemNode);
       } catch {
       }
     }
-    if (!stem && roleFor(container) === "radiogroup") stem = labelledByText(container);
+    if (!stem) stem = labelledByText(container) || String(container.getAttribute?.("aria-label") || "").trim() || precedingGroupTitle(container);
     let type = "";
-    let controls = [];
+    const controls = /* @__PURE__ */ new Map();
     try {
-      controls = Array.from(container.querySelectorAll("input[type='radio'], input[type='checkbox'], [role='radio'], [role='checkbox'], [role='switch'], [class*='radio'], [class*='checkbox'], [class*='switch'], [class*='toggle']"));
-      if (controls.some((node) => inputTypeFor(node) === "checkbox" || ["checkbox", "switch"].includes(roleFor(node)) || ["checkbox", "switch"].includes(classControlKind(node)))) type = "multiple";
-      else if (controls.some((node) => inputTypeFor(node) === "radio" || roleFor(node) === "radio" || classControlKind(node) === "radio")) type = "single";
+      const nativeAndAria = Array.from(container.querySelectorAll(choiceSelector));
+      const candidates = nativeAndAria.length ? nativeAndAria : container.querySelectorAll(choiceClassSelector);
+      for (const node of candidates) {
+        const stateElement2 = stateElementFor(node);
+        const kind = kindFor(node, stateElement2);
+        if (!checkableKinds.has(kind)) continue;
+        const state = stateElement2 || node;
+        const name = accessibleNameFor(node, state);
+        if (name && !controls.has(state)) controls.set(state, clipText(name, 220));
+        if (kind === "radio") type ||= "single";
+        else type = "multiple";
+      }
     } catch {
     }
-    const optionTexts = controls.map((node) => clipText(accessibleNameFor(node) || node.innerText || node.textContent || "", 220)).filter(Boolean).slice(0, 24);
-    return { id: clipText(id, 160), stem: clipText(stem, 500), type, optionTexts };
+    const sequence = stem.match(/^\s*(\d+)\s*[.．、)）:：]/)?.[1];
+    const optionTexts = Array.from(controls.values()).slice(0, 24);
+    const context = { container, id: clipText(id || sequence && `q${sequence}`, 160), stem: clipText(stem, 500), type, optionTexts };
+    cache?.set(container, context);
+    return context;
   };
   var groupFor = (element, stateElement) => {
     const inputName = String(stateElement?.name || "").trim();
@@ -6520,24 +6555,17 @@
   };
   var canReceivePointer = (element) => {
     if (!isVisible(element)) return false;
-    let current = element;
-    let guard = 0;
-    while (current && guard < 40) {
-      guard += 1;
-      try {
-        if (window.getComputedStyle(current).pointerEvents === "none") return false;
-      } catch {
-      }
-      current = composedParent(current);
+    try {
+      return window.getComputedStyle(element).pointerEvents !== "none";
+    } catch {
+      return true;
     }
-    return true;
   };
   var isInViewport = (element) => {
     const rect = rectFor(element);
     return rect.bottom >= 0 && rect.right >= 0 && rect.top <= window.innerHeight && rect.left <= window.innerWidth;
   };
   var isDisabled = (element) => Boolean(element?.disabled) || element?.getAttribute?.("aria-disabled") === "true";
-  var isExtensionElement = (element, extensionHost) => element === extensionHost || Boolean(extensionHost?.contains?.(element));
   var composedContains = (ancestor, element) => {
     if (!ancestor || !element) return false;
     if (ancestor === element || ancestor.contains?.(element)) return true;
@@ -6550,6 +6578,7 @@
     }
     return false;
   };
+  var isExtensionElement = (element, extensionHost) => composedContains(extensionHost, element);
   var topPageHit = (root, x, y, extensionHost, seen = /* @__PURE__ */ new Set()) => {
     const hits = typeof root.elementsFromPoint === "function" ? root.elementsFromPoint(x, y) : [root.elementFromPoint?.(x, y)].filter(Boolean);
     const hit = hits.find((node) => !isExtensionElement(node, extensionHost) && !seen.has(node));
@@ -6560,8 +6589,7 @@
     }
     return hit;
   };
-  var pointerBlockReason = (element, { extensionHost } = {}) => {
-    if (!canReceivePointer(element)) return "\u76EE\u6807\u5F53\u524D\u65E0\u6CD5\u63A5\u6536\u70B9\u51FB\u3002";
+  var activeModal = ({ extensionHost } = {}) => {
     let modalElements = [];
     try {
       modalElements = [...document.querySelectorAll(":modal, [role='dialog'][aria-modal='true'], [role='alertdialog'][aria-modal='true']")];
@@ -6571,16 +6599,36 @@
       } catch {
       }
     }
-    const modal = modalElements.find((node) => !isExtensionElement(node, extensionHost) && isVisible(node) && !composedContains(node, element));
-    if (modal) return "\u9875\u9762\u6709\u6A21\u6001\u5BF9\u8BDD\u6846\uFF0C\u76EE\u6807\u4F4D\u4E8E\u5BF9\u8BDD\u6846\u5916\uFF1B\u8BF7\u5148\u5904\u7406\u5BF9\u8BDD\u6846\u3002";
+    const visible = modalElements.filter((node) => !isExtensionElement(node, extensionHost) && isVisible(node) && node.getAttribute?.("aria-hidden") !== "true");
+    if (visible.length < 2 || typeof document.elementsFromPoint !== "function") return visible.at(-1) || null;
+    try {
+      return visible.findLast((node) => {
+        const { left, right, top, bottom } = rectFor(node);
+        const x = (Math.max(0, left) + Math.min(window.innerWidth, right)) / 2;
+        const y = (Math.max(0, top) + Math.min(window.innerHeight, bottom)) / 2;
+        return composedContains(node, topPageHit(document, x, y, extensionHost));
+      }) || visible.at(-1);
+    } catch {
+      return visible.at(-1);
+    }
+  };
+  var pointerBlockReason = (element, { extensionHost, modal = activeModal({ extensionHost }) } = {}) => {
+    if (!canReceivePointer(element)) return "\u76EE\u6807\u5F53\u524D\u65E0\u6CD5\u63A5\u6536\u70B9\u51FB\u3002";
+    if (modal && !composedContains(modal, element)) return "\u9875\u9762\u6709\u6A21\u6001\u5BF9\u8BDD\u6846\uFF0C\u76EE\u6807\u4F4D\u4E8E\u5BF9\u8BDD\u6846\u5916\uFF1B\u8BF7\u5148\u5904\u7406\u5BF9\u8BDD\u6846\u3002";
     if (typeof document.elementsFromPoint !== "function") return "";
     const rect = rectFor(element);
     const left = Math.max(0, rect.left), right = Math.min(window.innerWidth, rect.right);
     const top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom);
     if (right <= left || bottom <= top) return "\u76EE\u6807\u4E0D\u5728\u53EF\u70B9\u51FB\u89C6\u53E3\u5185\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u9875\u9762\u72B6\u6001\u3002";
     try {
-      const hit = topPageHit(document, (left + right) / 2, (top + bottom) / 2, extensionHost);
-      return hit && composedContains(element, hit) ? "" : "\u76EE\u6807\u88AB\u9875\u9762\u4E2D\u7684\u5176\u4ED6\u5143\u7D20\u906E\u6321\uFF0C\u8BF7\u5148\u5904\u7406\u906E\u6321\u5E76\u91CD\u65B0\u8BFB\u53D6\u9875\u9762\u72B6\u6001\u3002";
+      const points = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+      const hit = points.some(([x, y]) => composedContains(element, topPageHit(
+        document,
+        left + (right - left) * x,
+        top + (bottom - top) * y,
+        extensionHost
+      )));
+      return hit ? "" : "\u76EE\u6807\u88AB\u9875\u9762\u4E2D\u7684\u5176\u4ED6\u5143\u7D20\u906E\u6321\uFF0C\u8BF7\u5148\u5904\u7406\u906E\u6321\u5E76\u91CD\u65B0\u8BFB\u53D6\u9875\u9762\u72B6\u6001\u3002";
     } catch {
       return "\u65E0\u6CD5\u786E\u8BA4\u76EE\u6807\u662F\u5426\u88AB\u906E\u6321\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u9875\u9762\u72B6\u6001\u3002";
     }
@@ -6794,7 +6842,6 @@
   var delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var actionTarget = (target) => target?.clickElement || target?.element || target?.stateElement;
   var stateTarget = (target) => target?.stateElement || actionTarget(target);
-  var checkableKinds = /* @__PURE__ */ new Set(["radio", "checkbox", "switch"]);
   var checkedActionPlan = ({ kind, current, desired }) => {
     const expectedChecked = Boolean(desired);
     if (!checkableKinds.has(kind)) return { execute: false, error: "\u76EE\u6807\u4E0D\u662F radio\u3001checkbox \u6216 switch\u3002" };
@@ -6821,16 +6868,24 @@
   };
   var revealAndFocus = (element) => {
     try {
-      element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" });
+      element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
       element.focus?.({ preventScroll: true });
     } catch {
     }
+  };
+  var blockedPointerResult = (element, action, options) => {
+    try {
+      element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
+    } catch {
+    }
+    const error2 = pointerBlockReason(element, options);
+    return error2 ? { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error: error2 } : null;
   };
   var activate = (element, pointerOptions) => {
     if (!element?.isConnected) return false;
     try {
       if (pointerOptions) {
-        element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" });
+        element.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
         if (pointerBlockReason(element, pointerOptions)) return false;
       }
       revealAndFocus(element);
@@ -6901,14 +6956,8 @@
       };
     }
     const pointerOptions = check ? void 0 : { extensionHost };
-    if (pointerOptions) {
-      try {
-        actionTarget(target).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "auto" });
-      } catch {
-      }
-      const blocked = pointerBlockReason(actionTarget(target), pointerOptions);
-      if (blocked) return { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error: blocked };
-    }
+    const blocked = pointerOptions && blockedPointerResult(actionTarget(target), action, pointerOptions);
+    if (blocked) return blocked;
     if (!check && canNavigate(target)) return queuedNavigationResult(target, action, canRunQueuedAction, signal, pointerOptions);
     const primary = actionTarget(target);
     if (!activate(primary, pointerOptions)) return { action, verified: false, actionExecuted: false, error: "\u76EE\u6807\u4E0D\u53EF\u70B9\u51FB\u6216\u5DF2\u88AB\u906E\u6321\uFF0C\u672A\u6D3E\u53D1\u70B9\u51FB\u4E8B\u4EF6\u3002" };
@@ -6926,7 +6975,7 @@
       [reverifyReboundAction]: (next) => verifyActivation({ action, target, before, observation: next, expectedChecked: check ? true : void 0 })
     };
   };
-  var setCheckedTarget = async (target, { checked = true, signal } = {}) => {
+  var setCheckedTarget = async (target, { checked = true, signal, extensionHost } = {}) => {
     const action = "set_checked";
     const invalid = invalidTarget(target, action);
     if (invalid) return invalid;
@@ -6947,10 +6996,14 @@
       };
     }
     const primary = actionTarget(target);
-    if (!activate(primary)) return { action, error: "\u65E0\u6CD5\u5411\u76EE\u6807\u6D3E\u53D1\u8BBE\u7F6E\u72B6\u6001\u4E8B\u4EF6\u3002" };
+    const pointerOptions = { extensionHost };
+    const blocked = blockedPointerResult(primary, action, pointerOptions);
+    if (blocked) return blocked;
+    if (!activate(primary, pointerOptions)) return { action, verified: false, actionExecuted: false, error: "\u65E0\u6CD5\u5411\u76EE\u6807\u6D3E\u53D1\u8BBE\u7F6E\u72B6\u6001\u4E8B\u4EF6\u3002" };
     let observation = await observeAfterAction(target, before, { timeout: 520 });
-    const needsFallback = target.stateElement && target.stateElement !== primary && observation.after.checked !== expectedChecked && before.checked === observation.after.checked;
-    if (needsFallback && !signal?.aborted && activate(target.stateElement)) {
+    const delegatesToNative = String(primary.tagName || "").toLowerCase() === "label" && controlForLabel(primary) === target.stateElement;
+    const needsFallback = target.stateElement && target.stateElement !== primary && !delegatesToNative && observation.after.checked !== expectedChecked && before.checked === observation.after.checked;
+    if (needsFallback && !signal?.aborted && !pointerBlockReason(primary, pointerOptions) && activate(target.stateElement)) {
       const followUp = await observeAfterAction(target, before, { timeout: 360 });
       observation = combineObservation(observation, followUp);
     }
@@ -7086,7 +7139,45 @@
       return { action, error: `\u6309\u952E\u5931\u8D25: ${String(error2?.message || error2)}` };
     }
   };
-  var scrollTarget = async ({ target, direction = "down", amount = 600 } = {}) => {
+  var scrollPosition = (node) => node === window ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) } : { x: Math.round(node.scrollLeft), y: Math.round(node.scrollTop) };
+  var scrollInDirection = async (node, direction, distance) => {
+    const before = scrollPosition(node);
+    if (direction === "top") node.scrollTo({ top: 0, behavior: "instant" });
+    else if (direction === "bottom") node.scrollTo({ top: node === window ? document.documentElement.scrollHeight : node.scrollHeight, behavior: "instant" });
+    else {
+      const sign = direction === "up" || direction === "left" ? -1 : 1;
+      node.scrollBy({
+        left: direction === "left" || direction === "right" ? sign * distance : 0,
+        top: direction === "up" || direction === "down" ? sign * distance : 0,
+        behavior: "instant"
+      });
+    }
+    await delay(80);
+    const after = scrollPosition(node);
+    return { before, after, moved: before.x !== after.x || before.y !== after.y };
+  };
+  var canScrollInDirection = (node, direction) => {
+    if (!isScrollable(node) || !isVisible(node) || !isInViewport(node)) return false;
+    const style = window.getComputedStyle(node);
+    const horizontal = direction === "left" || direction === "right";
+    if (!["auto", "scroll", "overlay"].includes(horizontal ? style.overflowX : style.overflowY)) return false;
+    if (!horizontal) return ["top", "up"].includes(direction) ? node.scrollTop > 0 : node.scrollHeight - node.clientHeight - node.scrollTop > 1;
+    const range = node.scrollWidth - node.clientWidth;
+    const rtl = style.direction === "rtl";
+    return direction === "left" ? node.scrollLeft > (rtl ? -range + 1 : 0) : node.scrollLeft < (rtl ? 0 : range - 1);
+  };
+  var scrollContainerFor = ({ direction, modal, extensionHost }) => {
+    const eligible = (node) => node && !isExtensionElement(node, extensionHost) && (!modal || composedContains(modal, node)) && canScrollInDirection(node, direction);
+    for (let node = document.activeElement, depth = 0; node && depth < 40; node = composedParent(node), depth += 1) {
+      if (eligible(node)) return { node };
+    }
+    const scope = modal || document;
+    const matches = (modal ? [modal] : []).concat(Array.from(scope.querySelectorAll(
+      "div, section, main, article, aside, nav, ul, ol, pre, table, td, th, dialog"
+    ))).filter(eligible);
+    return { node: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1 };
+  };
+  var scrollTarget = async ({ target, direction = "down", amount = 600, extensionHost } = {}) => {
     const action = "scroll";
     const dir = String(direction || "down").toLowerCase();
     if (!["up", "down", "left", "right", "top", "bottom"].includes(dir)) {
@@ -7094,27 +7185,213 @@
     }
     const distance = Math.min(1e4, Math.max(1, Math.abs(Number(amount) || 600)));
     const element = target ? actionTarget(target) : null;
-    const scrollNode = element || window;
-    const before = scrollNode === window ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) } : { x: Math.round(scrollNode.scrollLeft), y: Math.round(scrollNode.scrollTop) };
     try {
-      if (dir === "top") scrollNode.scrollTo({ top: 0, behavior: "auto" });
-      else if (dir === "bottom") scrollNode.scrollTo({ top: scrollNode === window ? document.documentElement.scrollHeight : scrollNode.scrollHeight, behavior: "auto" });
-      else {
-        const sign = dir === "up" || dir === "left" ? -1 : 1;
-        scrollNode.scrollBy({
-          left: dir === "left" || dir === "right" ? sign * distance : 0,
-          top: dir === "up" || dir === "down" ? sign * distance : 0,
-          behavior: "auto"
-        });
+      const modal = activeModal({ extensionHost });
+      if (element && modal && !composedContains(modal, element)) {
+        return { ok: false, action, blocked: true, verified: false, actionExecuted: false, status: "blocked_occluded", error: "\u9875\u9762\u6709\u6A21\u6001\u5BF9\u8BDD\u6846\uFF0C\u8BF7\u9009\u62E9\u5BF9\u8BDD\u6846\u5185\u7684\u6EDA\u52A8\u5BB9\u5668\u3002" };
       }
-      await delay(80);
-      const after = scrollNode === window ? { x: Math.round(window.scrollX), y: Math.round(window.scrollY) } : { x: Math.round(scrollNode.scrollLeft), y: Math.round(scrollNode.scrollTop) };
-      const moved = before.x !== after.x || before.y !== after.y;
-      return moved ? { ok: true, action, status: "verified", verified: true, direction: dir, amount: distance, before, after } : { ok: false, action, status: "unverified", verified: false, direction: dir, amount: distance, before, after, error: "\u6EDA\u52A8\u4F4D\u7F6E\u6CA1\u6709\u53D8\u5316\uFF0C\u53EF\u80FD\u5DF2\u7ECF\u5230\u8FBE\u8FB9\u754C\u6216\u76EE\u6807\u4E0D\u662F\u53EF\u6EDA\u52A8\u5BB9\u5668\u3002" };
+      const stationary = scrollPosition(element || window);
+      let result = modal && !element ? { before: stationary, after: stationary, moved: false } : await scrollInDirection(element || window, dir, distance);
+      let scope = element ? "container" : "window";
+      let ambiguous = false;
+      if (!result.moved && !element) {
+        const fallback = scrollContainerFor({ direction: dir, modal, extensionHost });
+        ambiguous = fallback.ambiguous;
+        if (fallback.node) {
+          result = await scrollInDirection(fallback.node, dir, distance);
+          scope = "container";
+        }
+      }
+      const { before, after, moved } = result;
+      const summary = { action, direction: dir, amount: distance, scope, before, after };
+      return moved ? { ...summary, ok: true, status: "verified", verified: true } : { ...summary, ok: false, status: "unverified", verified: false, error: ambiguous ? "\u68C0\u6D4B\u5230\u591A\u4E2A\u53EF\u6EDA\u52A8\u5BB9\u5668\u3002\u8BF7\u5148\u627E\u5230\u6240\u9700\u7684\u6EDA\u52A8\u5BB9\u5668\uFF0C\u518D\u4F20\u5165 targetId\u3002" : "\u6EDA\u52A8\u4F4D\u7F6E\u6CA1\u6709\u53D8\u5316\uFF0C\u53EF\u80FD\u5DF2\u7ECF\u5230\u8FBE\u8FB9\u754C\u6216\u76EE\u6807\u4E0D\u662F\u53EF\u6EDA\u52A8\u5BB9\u5668\u3002" };
     } catch (error2) {
       return { action, error: `\u6EDA\u52A8\u5931\u8D25: ${String(error2?.message || error2)}` };
     }
   };
+
+  // src/page/choiceGroups.js
+  var MAX_GROUPS = 8;
+  var MAX_OPTIONS = 12;
+  var MAX_ACTIONS = 32;
+  var MAX_PAGE_CHARS = 11500;
+  var collectGroups = (candidates) => {
+    const scopes = /* @__PURE__ */ new Map();
+    for (const candidate of candidates) {
+      const { questionContainer, questionKey, kind } = candidate;
+      if (!questionContainer || !questionKey || !["radio", "checkbox"].includes(kind)) continue;
+      const choices = scopes.get(questionContainer) || [];
+      choices.push(candidate);
+      scopes.set(questionContainer, choices);
+    }
+    const groups = Array.from(scopes.values(), (choices) => {
+      const first = choices[0];
+      const keys = choices.map(({ optionKey }) => optionKey);
+      const options = choices.map((candidate, index) => ({
+        key: keys[index] && keys.indexOf(keys[index]) === keys.lastIndexOf(keys[index]) ? keys[index] : `option-${index + 1}`,
+        text: clip(candidate.name || candidate.text, 220),
+        checked: candidate.checked,
+        disabled: candidate.disabled,
+        candidate
+      }));
+      const group = {
+        questionKey: first.questionKey,
+        stem: clip(first.questionText || first.group, 500),
+        questionType: first.kind === "radio" ? "single" : "multiple",
+        options,
+        selectable: options.length <= MAX_OPTIONS && choices.every(({ questionKey, kind, checked }) => questionKey === first.questionKey && kind === first.kind && typeof checked === "boolean") && options.some(({ disabled }) => !disabled)
+      };
+      group.signature = JSON.stringify([group.stem, group.questionType, options.map(({ key, candidate }) => [key, candidate.name, candidate.text])]);
+      return group;
+    });
+    const seen = /* @__PURE__ */ new Map();
+    for (const group of groups) {
+      const previous = seen.get(group.questionKey);
+      if (previous) group.selectable = previous.selectable = false;
+      else seen.set(group.questionKey, group);
+    }
+    return groups;
+  };
+  var selectedOptions = (group) => group?.options.filter(({ checked }) => checked === true).map(({ key }) => key) || [];
+  var counts = (groups) => ({
+    questionCount: groups.length,
+    answeredQuestionCount: groups.filter((group) => selectedOptions(group).length > 0).length
+  });
+  var summarizeGroup = (group) => ({
+    questionKey: group.questionKey,
+    stem: group.stem,
+    questionType: group.questionType,
+    options: group.options.slice(0, MAX_OPTIONS).map(({ key, text: text2, checked, disabled }) => ({ key, text: text2, checked, disabled })),
+    selectedOptions: selectedOptions(group).slice(0, MAX_OPTIONS),
+    ...group.selectable ? {} : { selectable: false }
+  });
+  var matchesSelection = (selected, desired) => selected.length === desired.length && selected.every((key) => desired.includes(key));
+  var validSelections = (selections) => Array.isArray(selections) && selections.length > 0 && selections.length <= MAX_GROUPS && selections.every((selection) => typeof selection?.questionKey === "string" && Array.isArray(selection.optionKeys) && selection.optionKeys.length > 0 && selection.optionKeys.length <= MAX_OPTIONS && selection.optionKeys.every((key) => typeof key === "string") && new Set(selection.optionKeys).size === selection.optionKeys.length) && new Set(selections.map(({ questionKey }) => questionKey)).size === selections.length;
+  function createChoiceGroupTools({ discover, registerTargets, setChecked }) {
+    let observedUrl = "";
+    const observedGroups = /* @__PURE__ */ new Map();
+    const list2 = ({ page = 1, pageSize = MAX_GROUPS } = {}) => {
+      const url = location.href;
+      if (url !== observedUrl) observedGroups.clear();
+      observedUrl = url;
+      const groups = collectGroups(discover());
+      const pages = [[]];
+      let currentChars = 0;
+      const size = Math.min(MAX_GROUPS, Math.max(1, Math.floor(Number(pageSize) || MAX_GROUPS)));
+      for (const group of groups) {
+        const summary = summarizeGroup(group);
+        const chars = JSON.stringify({
+          ...summary,
+          options: summary.options.map((option) => ({ ...option, checked: false, disabled: false })),
+          selectedOptions: summary.options.map(({ key }) => key),
+          selectable: false
+        }).length + 1;
+        if (pages.at(-1).length >= size || currentChars + chars > MAX_PAGE_CHARS) {
+          pages.push([]);
+          currentChars = 0;
+        }
+        pages.at(-1).push({ group, summary });
+        currentChars += chars;
+      }
+      const requestedPage = Math.min(pages.length, Math.max(1, Math.floor(Number(page) || 1)));
+      const entries = pages[requestedPage - 1];
+      for (const { group } of entries) {
+        if (group.selectable) observedGroups.set(group.questionKey, group.signature);
+        else observedGroups.delete(group.questionKey);
+      }
+      return {
+        ok: true,
+        url,
+        ...counts(groups),
+        page: requestedPage,
+        pageCount: pages.length,
+        hasMore: requestedPage < pages.length,
+        questions: entries.map(({ summary }) => summary)
+      };
+    };
+    const apply = async ({ selections } = {}, canContinue, signal) => {
+      const url = location.href;
+      const action = "apply_choice_groups";
+      const reject = (error2) => ({ ok: false, action, status: "invalid_selection", verified: false, actionExecuted: false, error: error2, url });
+      if (url !== observedUrl || !validSelections(selections)) {
+        return reject("\u8BF7\u5148\u8BFB\u53D6\u5F53\u524D\u9875\u9762\u7684\u9009\u9879\u7EC4\uFF0C\u5E76\u63D0\u4F9B\u4E0D\u91CD\u590D\u7684\u7EC4\u548C\u9009\u9879\uFF0C\u6BCF\u6279\u6700\u591A 8 \u7EC4\u3002");
+      }
+      const groups = collectGroups(discover());
+      const groupsByKey = new Map(groups.map((group) => [group.questionKey, group]));
+      const work = [];
+      for (const { questionKey, optionKeys } of selections) {
+        const group = groupsByKey.get(questionKey);
+        if (!group?.selectable || group.signature !== observedGroups.get(questionKey)) {
+          return reject(`\u9009\u9879\u7EC4 ${questionKey} \u65E0\u6CD5\u552F\u4E00\u5339\u914D\u6216\u5DF2\u7ECF\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u9009\u9879\u7EC4\u3002`);
+        }
+        if (group.questionType === "single" && optionKeys.length !== 1 || optionKeys.some((key) => !group.options.some((option) => option.key === key))) {
+          return reject(`\u9009\u9879\u7EC4 ${questionKey} \u7684\u9009\u9879\u65E0\u6548\uFF0C\u8BF7\u4F7F\u7528\u8BE5\u7EC4\u8FD4\u56DE\u7684\u9009\u9879\u952E\u3002`);
+        }
+        const changes = group.options.filter((option) => option.checked !== optionKeys.includes(option.key) && (group.questionType === "multiple" || optionKeys.includes(option.key)));
+        if (changes.some(({ disabled }) => disabled)) return reject(`\u9009\u9879\u7EC4 ${questionKey} \u6709\u7981\u7528\u7684\u63A7\u4EF6\u3002`);
+        work.push({ group, optionKeys, changes });
+      }
+      if (work.reduce((total, { changes }) => total + changes.length, 0) > MAX_ACTIONS) {
+        return reject("\u672C\u6279\u9700\u53D8\u66F4\u7684\u63A7\u4EF6\u8FC7\u591A\uFF0C\u8BF7\u5206\u4E3A\u66F4\u5C0F\u7684\u6279\u6B21\u3002");
+      }
+      const entries = registerTargets(work.flatMap(({ changes }) => changes.map(({ candidate }) => candidate)));
+      const ids = new Map(entries.map(({ candidate, id }) => [candidate, id]));
+      let attemptedActions = 0;
+      let executedActions = 0;
+      let failure = "";
+      const results = [];
+      for (const { group, optionKeys, changes } of work) {
+        const result = { questionKey: group.questionKey, optionKeys, actionExecuted: false };
+        results.push(result);
+        if (failure) continue;
+        for (const { key, candidate } of changes) {
+          if (!canContinue() || location.href !== url) {
+            failure = "\u9875\u9762\u6216\u64CD\u4F5C\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u5F53\u524D\u6279\u6B21\u5DF2\u505C\u6B62\u3002";
+            break;
+          }
+          attemptedActions += 1;
+          const changed = await setChecked({ targetId: ids.get(candidate), checked: optionKeys.includes(key) }, signal);
+          if (changed.actionExecuted) {
+            result.actionExecuted = true;
+            executedActions += 1;
+          }
+          if (!changed.verified) {
+            failure = changed.error || "\u6709\u63A7\u4EF6\u7684\u53D8\u5316\u65E0\u6CD5\u6838\u9A8C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u9009\u9879\u7EC4\u3002";
+            break;
+          }
+        }
+      }
+      const updated = location.href === url ? collectGroups(discover()) : [];
+      const updatedByKey = new Map(updated.map((group) => [group.questionKey, group]));
+      const outcomes = results.map(({ questionKey, optionKeys, actionExecuted }) => {
+        const group = updatedByKey.get(questionKey);
+        const selected = selectedOptions(group);
+        const verified2 = Boolean(group?.selectable && group.signature === observedGroups.get(questionKey) && matchesSelection(selected, optionKeys));
+        return {
+          questionKey,
+          selectedOptions: selected,
+          verified: verified2,
+          actionExecuted,
+          status: verified2 ? actionExecuted ? "verified" : "already_selected" : "unverified"
+        };
+      });
+      const verified = outcomes.every((group) => group.verified);
+      return {
+        ok: verified,
+        action,
+        status: verified ? "verified" : "unverified",
+        verified,
+        actionExecuted: executedActions > 0,
+        attemptedActions,
+        executedActions,
+        groups: outcomes,
+        ...counts(updated),
+        url: location.href,
+        ...!verified && { error: failure || "\u90E8\u5206\u9009\u9879\u7EC4\u7684\u6700\u7EC8\u9009\u4E2D\u72B6\u6001\u4E0E\u8BF7\u6C42\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u8865\u9F50\u3002" }
+      };
+    };
+    return { list: list2, apply };
+  }
 
   // src/page/registry/fingerprint.js
   var semanticClassSignature = (element) => String(element?.className || "").split(/\s+/).map((token) => token.trim().toLowerCase()).filter((token) => /radio|checkbox|switch|toggle|button|select|option|tab|input|field|form/.test(token)).slice(0, 4).join(".");
@@ -7154,12 +7431,11 @@
   var questionKeyFor = (candidate) => {
     const explicit = normalizeText(candidate?.questionKey);
     if (explicit) return explicit;
+    const questionId = normalizeText(candidate?.questionId);
     const stem = normalizeText(candidate?.questionText);
     const optionTexts = Array.isArray(candidate?.questionOptionTexts) ? candidate.questionOptionTexts.map((text2) => normalizeText(text2)).filter(Boolean).sort().join("|") : "";
-    const semanticQuestion = [stem, optionTexts].filter(Boolean).join("");
+    const semanticQuestion = [questionId, stem, optionTexts].filter(Boolean).join("");
     if (semanticQuestion) return `question_${stableHash(semanticQuestion)}`;
-    const questionId = normalizeText(candidate?.questionId);
-    if (questionId) return `question_${stableHash(questionId)}`;
     const group = normalizeText(candidate?.group);
     return group ? `question_${stableHash(group)}` : "";
   };
@@ -7271,22 +7547,23 @@
     if (tag === "input") return inputTypeFor(element) !== "hidden";
     return element?.isContentEditable || element?.getAttribute?.("contenteditable") === "true";
   };
-  var walkOpenShadowDom = (root, output, seen) => {
+  var walkOpenShadowDom = (root, output, seen, extensionHost) => {
     if (!root || output.length >= MAX_SCAN_NODES) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let element;
     while (element = walker.nextNode()) {
       if (seen.has(element)) continue;
       seen.add(element);
+      if (isExtensionElement(element, extensionHost)) continue;
       output.push(element);
       if (output.length >= MAX_SCAN_NODES) break;
-      if (element.shadowRoot?.mode === "open") walkOpenShadowDom(element.shadowRoot, output, seen);
+      if (element.shadowRoot?.mode === "open") walkOpenShadowDom(element.shadowRoot, output, seen, extensionHost);
       if (output.length >= MAX_SCAN_NODES) break;
     }
   };
-  var allElements = () => {
+  var allElements = (extensionHost) => {
     const output = [];
-    walkOpenShadowDom(document, output, /* @__PURE__ */ new Set());
+    walkOpenShadowDom(document, output, /* @__PURE__ */ new Set(), extensionHost);
     return output;
   };
   var visibleLabelFor = (control) => {
@@ -7362,11 +7639,17 @@
       return false;
     }
   };
-  var candidateFor = (element, extensionHost, { probeCursor = false } = {}) => {
+  var isChoiceDecoration = (element, stateElement, kind) => {
+    if (!checkableKinds.has(kind) || element !== stateElement || isNativeInteractive(element) || ACTIONABLE_ROLES.has(roleFor(element)) || element.hasAttribute?.("aria-checked")) return false;
+    const owner = closestComposed(composedParent(element), "label, [role='radio'], [role='checkbox'], [role='switch'], [aria-checked]");
+    return Boolean(owner && checkableKinds.has(kindFor(owner)));
+  };
+  var candidateFor = (element, { extensionHost, modal, probeCursor, questionCache }) => {
     if (!element?.isConnected || isExtensionElement(element, extensionHost)) return null;
     if (isCompositeControlContainer(element)) return null;
     const stateElement = stateElementFor(element);
     const kind = kindFor(element, stateElement);
+    if (isChoiceDecoration(element, stateElement, kind)) return null;
     const scrollable = isScrollable(element);
     if (!isCandidateLike({ element, stateElement, kind, probeCursor, scrollable })) return null;
     let clickElement = element;
@@ -7385,7 +7668,7 @@
     const stateKind = kindFor(clickElement, stateElement);
     const effectiveKind = kind === "custom" && stateKind === "custom" && scrollable ? "scroll-container" : kind === "custom" ? stateKind : kind;
     const checked = checkedStateFor(clickElement, stateElement, effectiveKind);
-    const question = questionContextFor(clickElement, stateElement);
+    const question = questionContextFor(clickElement, stateElement, questionCache);
     const candidate = {
       element: clickElement,
       clickElement,
@@ -7396,6 +7679,7 @@
       name,
       text: text2,
       optionKey: optionKeyFor(clickElement, text2) || optionKeyFor(stateElement, text2),
+      questionContainer: question.container,
       questionId: question.id,
       questionText: question.stem,
       questionOptionTexts: question.optionTexts,
@@ -7408,7 +7692,7 @@
       href: String(clickElement.href || clickElement.getAttribute?.("href") || "").slice(0, 500),
       rect,
       inViewport: isInViewport(clickElement),
-      hitTestable: isHitTestable(clickElement, { extensionHost }),
+      hitTestable: isHitTestable(clickElement, { extensionHost, modal }),
       confidence: candidateConfidence({ element, stateElement, kind: effectiveKind, clickElement })
     };
     candidate.questionKey = questionKeyFor(candidate);
@@ -7418,11 +7702,13 @@
   var candidateQuality = (candidate) => candidate.confidence * 100 + (candidate.hitTestable ? 8 : 0) + (candidate.inViewport ? 4 : 0) + (candidate.kind !== "custom" ? 2 : 0);
   var collectSemanticTargets = ({ extensionHost, maxCandidates } = {}) => {
     const byLogicalControl = /* @__PURE__ */ new Map();
+    const modal = activeModal({ extensionHost });
+    const questionCache = /* @__PURE__ */ new Map();
     let cursorProbeBudget = 900;
-    for (const element of allElements()) {
+    for (const element of allElements(extensionHost)) {
       const probeCursor = cursorProbeBudget > 0 && isCursorProbeCandidate(element);
       if (probeCursor) cursorProbeBudget -= 1;
-      const candidate = candidateFor(element, extensionHost, { probeCursor });
+      const candidate = candidateFor(element, { extensionHost, modal, probeCursor, questionCache });
       if (!candidate) continue;
       const logicalKey = candidate.stateElement || candidate.clickElement;
       const previous = byLogicalControl.get(logicalKey);
@@ -7498,7 +7784,23 @@
   };
 
   // src/page/registry/targetRegistry.js
-  var isCurrentCandidate = (candidate) => Boolean(candidate?.clickElement?.isConnected) && Boolean(candidate?.stateElement?.isConnected);
+  var isCurrentCandidate = (candidate) => {
+    const { clickElement, stateElement, kind, questionContainer } = candidate || {};
+    if (!clickElement?.isConnected || !stateElement?.isConnected) return false;
+    if (!questionContainer || !checkableKinds.has(kind)) return true;
+    if (String(clickElement.tagName || "").toLowerCase() === "label" && controlForLabel(clickElement) !== stateElement) return false;
+    const live = questionContextFor(clickElement, stateElement);
+    const questionKey = questionKeyFor({
+      questionId: live.id,
+      questionText: live.stem,
+      questionOptionTexts: live.optionTexts,
+      group: groupFor(clickElement, stateElement)
+    });
+    const name = accessibleNameFor(clickElement, stateElement);
+    const text2 = clip(clickElement.innerText || clickElement.textContent || stateElement.innerText || stateElement.textContent || "", 220);
+    const optionKey = optionKeyFor(clickElement, text2) || optionKeyFor(stateElement, text2);
+    return live.container === questionContainer && questionKey === candidate.questionKey && normalizeText(name) === normalizeText(candidate.name) && normalizeText(text2) === normalizeText(candidate.text) && optionKey === candidate.optionKey;
+  };
   var metadataFor = (id, snapshotVersion, candidate, fingerprint) => ({
     id,
     snapshotVersion,
@@ -7621,13 +7923,17 @@
         };
       }
       let best = null;
+      let tied = false;
       for (const candidate of candidates) {
         const fingerprint = fingerprintFor(candidate);
         const score = fingerprintScore(metadata.fingerprint, fingerprint);
         if (!canRebindFingerprint(metadata.fingerprint, fingerprint, score)) continue;
-        if (!best || score > best.score) best = { candidate, fingerprint, score };
+        if (!best || score > best.score) {
+          best = { candidate, fingerprint, score };
+          tied = false;
+        } else if (score === best.score) tied = true;
       }
-      if (!best) {
+      if (!best || tied) {
         return staleResult(id, "\u76EE\u6807\u5DF2\u7ECF\u88AB\u9875\u9762\u91CD\u7ED8\u4E14\u65E0\u6CD5\u5B89\u5168\u91CD\u65B0\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u72B6\u6001\u540E\u91CD\u8BD5\u3002");
       }
       return this.updateReboundEntry(id, metadata, best);
@@ -7757,13 +8063,16 @@
     const discover = () => collectSemanticTargets({ extensionHost });
     const registry = new TargetRegistry({ discover });
     const buildSnapshot = ({ region = "nearby" } = {}) => {
-      const discovered = discover();
-      const ranked = rankTargets(discovered, { region: normalizedRegion(region) });
+      const modal = activeModal({ extensionHost });
+      const dialogOnly = Boolean(modal || region === "dialog");
+      const discovered = dialogOnly ? modal ? discover().filter(({ clickElement }) => composedContains(modal, clickElement)) : [] : discover();
+      const ranked = rankTargets(discovered, { region: dialogOnly ? "all" : normalizedRegion(region) });
       const allQuestions = questionSummariesFor(discovered.map((candidate) => ({ candidate })));
       const entries = registry.registerSnapshot(ranked.targets.slice(0, MAX_REGISTERED_TARGETS));
       return {
         entries,
-        region: ranked.region,
+        region: dialogOnly ? "dialog" : ranked.region,
+        dialog: modal ? { text: clip(modal.innerText || modal.textContent || "", 1e3) } : void 0,
         didFallback: ranked.didFallback,
         discoveredCount: discovered.length,
         registeredCount: entries.length,
@@ -7785,6 +8094,7 @@
       return {
         snapshotVersion: registry.snapshotVersion,
         region: snapshot.region,
+        dialog: snapshot.dialog,
         regionFallback: snapshot.didFallback || void 0,
         totalTargets,
         discoveredCount: snapshot.discoveredCount,
@@ -7813,7 +8123,7 @@
           y: Math.round(window.scrollY),
           maxY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight))
         },
-        text: pageText(clampNumber(maxText, 3e3, 500, MAX_TEXT)),
+        text: targetPage.region === "dialog" ? targetPage.dialog?.text || "" : pageText(clampNumber(maxText, 3e3, 500, MAX_TEXT)),
         ...targetPage,
         note: `${targetPage.note} targetId \u4F18\u5148\u5728\u5F53\u524D\u5FEB\u7167\u4E2D\u4F7F\u7528\uFF1B\u82E5 Vue/React \u91CD\u7ED8\u4E86\u540C\u4E00\u63A7\u4EF6\uFF0C\u8FD0\u884C\u65F6\u4F1A\u6309\u6307\u7EB9\u5C1D\u8BD5\u5B89\u5168\u91CD\u7ED1\u3002\u627E\u4E0D\u5230\u76EE\u6807\u4E0D\u4EE3\u8868\u9875\u9762\u662F canvas\uFF0C\u53EF\u8C03\u7528 list_targets \u5207\u6362\u533A\u57DF\u6216\u7FFB\u9875\u3002`
       };
@@ -7902,8 +8212,17 @@
         return { error: "\u76EE\u6807\u4E0D\u662F\u5355\u9009\u3001\u591A\u9009\u6216\u5F00\u5173\u63A7\u4EF6\u3002", target: beforeTarget };
       }
       const beforeState = snapshotTargetState(resolved.candidate);
-      return finalizeAction(await setCheckedTarget(resolved.candidate, { checked, signal }), resolved, beforeTarget, beforeState);
+      return finalizeAction(await setCheckedTarget(resolved.candidate, { checked, signal, extensionHost }), resolved, beforeTarget, beforeState);
     };
+    const choiceGroups = createChoiceGroupTools({
+      discover: () => {
+        const modal = activeModal({ extensionHost });
+        const candidates = discover();
+        return modal ? candidates.filter(({ clickElement }) => composedContains(modal, clickElement)) : candidates;
+      },
+      registerTargets: (candidates) => registry.registerSnapshot(candidates),
+      setChecked
+    });
     const check = async ({ targetId } = {}) => setChecked({ targetId, checked: true });
     const type = async ({ targetId, text: text2 = "", clear = true } = {}) => {
       const resolved = resolveTarget(targetId);
@@ -7931,7 +8250,7 @@
       if (resolved?.error) return resolved;
       const beforeTarget = resolved ? targetSnapshot(resolved.id, resolved.candidate) : null;
       const beforeState = resolved ? snapshotTargetState(resolved.candidate) : null;
-      const result = await scrollTarget({ target: resolved?.candidate, direction, amount });
+      const result = await scrollTarget({ target: resolved?.candidate, direction, amount, extensionHost });
       return resolved ? finalizeAction(result, resolved, beforeTarget, beforeState) : result;
     };
     const wait = async ({ ms = 700 } = {}) => {
@@ -7943,6 +8262,8 @@
       refresh: ({ maxElements = 60, maxText = 3e3, region = "all" } = {}) => getPageState({ maxElements, maxText, region, page: 1 }),
       getPageState,
       listTargets,
+      listChoiceGroups: choiceGroups.list,
+      applyChoiceGroups: choiceGroups.apply,
       getTargetState,
       describeTarget,
       click,
@@ -9276,7 +9597,7 @@ ${f.text}
         return tool_query_top_only({ selector, limit: lim, includeAttrs });
       }
     };
-    const PAGE_ACTION_TOOLS = /* @__PURE__ */ new Set(["click", "set_checked", "check", "type", "select_option", "press_key", "scroll"]);
+    const PAGE_ACTION_TOOLS = /* @__PURE__ */ new Set(["click", "set_checked", "check", "apply_choice_groups", "type", "select_option", "press_key", "scroll"]);
     const targetLabel = (targetId) => {
       if (!targetId) return "\u5F53\u524D\u9875\u9762";
       const target = pageController.describeTarget(targetId);
@@ -9284,6 +9605,7 @@ ${f.text}
     };
     const actionSummary = (name, args = {}) => {
       if (name === "webmcp_call") return "\u8C03\u7528\u7F51\u7AD9 WebMCP \u5DE5\u5177";
+      if (name === "apply_choice_groups") return `\u586B\u5199 ${Array.isArray(args.selections) ? args.selections.length : 0} \u4E2A\u9009\u9879\u7EC4`;
       if (name === "click") return `\u70B9\u51FB ${targetLabel(args.targetId)}`;
       if (name === "set_checked" || name === "check") return `${args.checked === false ? "\u53D6\u6D88\u9009\u4E2D" : "\u9009\u4E2D"} ${targetLabel(args.targetId)}`;
       if (name === "type") {
@@ -9311,6 +9633,11 @@ ${f.text}
         },
         done(result) {
           item.classList.toggle("error", Boolean(result?.error));
+          if (name === "apply_choice_groups" && Array.isArray(result?.groups)) {
+            const verified = result.groups.filter((group) => group.verified).length;
+            item.textContent = `\u5DF2\u6838\u9A8C ${verified}/${result.groups.length} \u4E2A\u9009\u9879\u7EC4${result.error ? `\u3002${result.error}` : ""}`;
+            return;
+          }
           item.textContent = result?.error ? `${result?.actionExecuted ? "\u5F85\u786E\u8BA4" : "\u672A\u5B8C\u6210"}\uFF1A${result.error}` : result?.status === "already_checked" ? `\u5DF2\u786E\u8BA4\uFF1A${actionSummary(name, args)}\uFF08\u539F\u672C\u5DF2\u7ECF\u9009\u4E2D\uFF09` : result?.status === "already_unchecked" ? `\u5DF2\u786E\u8BA4\uFF1A${actionSummary(name, args)}\uFF08\u539F\u672C\u5DF2\u7ECF\u5173\u95ED\uFF09` : result?.status === "already_attempted" ? `\u5DF2\u8DF3\u8FC7\u91CD\u590D\u64CD\u4F5C\uFF1A${actionSummary(name, args)}` : result?.queued ? `\u5DF2\u5B89\u6392\uFF1A${actionSummary(name, args)}` : result?.verified === false ? `\u5DF2\u6D3E\u53D1\uFF0C\u5F85\u786E\u8BA4\uFF1A${actionSummary(name, args)}` : `\u5DF2\u6267\u884C\uFF1A${actionSummary(name, args)}`;
         }
       };
@@ -9347,6 +9674,9 @@ ${f.text}
           });
         }
         if (isCheckedAction) return pageController.setChecked({ ...args, checked: name === "check" ? true : args.checked }, signal);
+        if (name === "apply_choice_groups") {
+          return pageController.applyChoiceGroups(args, () => pureMode === false && globalPageActionEnabled && actionContextVersion === chatContextVersion && !signal.aborted, signal);
+        }
         if (name === "type") return pageController.type(args);
         if (name === "select_option") return pageController.selectOption(args);
         if (name === "press_key") return pageController.pressKey(args);
@@ -9396,6 +9726,7 @@ ${f.text}
       if (name === "webmcp_list") return webMcp.list(args);
       if (name === "get_page_state") return pageController.getPageState(args);
       if (name === "list_targets") return pageController.listTargets(args);
+      if (name === "list_choice_groups") return pageController.listChoiceGroups(args);
       if (name === "get_target_state") return pageController.getTargetState(args);
       if (name === "read_page") return tool_read_page(args);
       if (name === "get_visible_text") return tool_get_visible_text(args);
